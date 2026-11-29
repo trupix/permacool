@@ -4,6 +4,7 @@ import { db } from '@/lib/db';
 import { getEquipmentEventsForSite } from '@/lib/mock-data';
 import type { EquipmentEvent } from '@/types/domain';
 import { shouldUseDatabase } from './shared';
+import { blankPumpReadings, GOLD_DEVICE, GOLD_SITE } from '../golddrop-pump-temperature';
 
 export type EquipmentEventPage = {
   events: EquipmentEvent[];
@@ -75,6 +76,14 @@ async function loadSiteEquipmentEvents(siteId: string, limit: number, offset: nu
       take: limit
     });
     const total = await db.equipmentEvent.count({ where });
+    // Legacy rows (or a late-arriving sensor packet) may lack a snapshot.
+    // Resolve only blanks on this page, in one batched read. Never write on GET.
+    const blankIds = siteId === GOLD_SITE ? rows.filter(e => e.deviceId === GOLD_DEVICE
+      && e.channel === 'CH1' && ['liquid_pump_on','liquid_pump_off'].includes(e.eventType)
+      && e.processTemperature === null).map(e => e.id) : [];
+    const priorTemperatures = new Map(blankIds.length ? (await db.$queryRaw<{id:string;value:number|null}[]>(
+      blankPumpReadings(Prisma.sql`e.id IN (${Prisma.join(blankIds)})`)
+    )).map(r => [r.id, r.value] as const) : []);
 
     // Use persisted history, not the visible page, so pagination cannot change timing.
     // Temperature cycling is distinct from operator shutdowns and fault stops.
@@ -158,8 +167,8 @@ async function loadSiteEquipmentEvents(siteId: string, limit: number, offset: nu
         occurredAt: row.occurredAt.toISOString(),
         highPressure: row.highPressure,
         lowPressure: row.lowPressure,
-        processTemperature: row.processTemperature,
-        temperatureUnit: row.temperatureUnit,
+        processTemperature: row.processTemperature ?? priorTemperatures.get(row.id) ?? null,
+        temperatureUnit: priorTemperatures.get(row.id) != null ? '°F' : row.temperatureUnit,
         compressorAmps: row.compressorAmps,
         runtimeMinutes: row.runtimeMinutes,
         setpoint: row.setpoint,
