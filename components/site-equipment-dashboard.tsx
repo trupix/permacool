@@ -1401,12 +1401,21 @@ export function SiteEquipmentDashboard({
     ? signalIsFresh(heartbeatPoint, telemetry.fetchedAt, CONTROLLER_HEARTBEAT_STALE_MS)
     : false;
   const vpnStatus = useVpnSessionStatus(siteId, hasConnectionHealthPanel(siteId) && (view === 'overview' || view === 'connectivity'));
+  const singleControllerView = siteId === 'site-baldwin-park' && (view === 'overview' || view === 'connectivity');
+  const [healthClock, setHealthClock] = useState<number | null>(null);
+  useEffect(() => {
+    if (!singleControllerView) return;
+    setHealthClock(Date.now());
+    const timer = window.setInterval(() => setHealthClock(Date.now()), 5_000);
+    return () => window.clearInterval(timer);
+  }, [singleControllerView]);
   const controllerConnectionPath = resolveControllerConnectionPath({
     vpnStatus,
     // VPN polling is independent of telemetry; new VPN checks can postdate the last telemetry fetch.
     vpnReferenceTimestamp: siteId === 'site-golddrop' ? new Date().toISOString() : undefined,
     points: telemetry.points,
-    deviceIds: [...new Set([
+    singleControllerCheck: singleControllerView ? { now: new Date(healthClock ?? Date.now()).toISOString(), feedSource: telemetry.source } : undefined,
+    deviceIds: singleControllerView ? [...siteDeviceIds] : [...new Set([
       ...siteDeviceIds,
       ...system.condensers
         .map((asset) => asset.telemetryDeviceId)
