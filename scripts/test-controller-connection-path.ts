@@ -113,5 +113,30 @@ const independentVpn=resolveControllerConnectionPath({points:[],deviceIds:[goldI
 assert.equal(independentVpn.stages.find(s=>s.id==='vpn').state,'healthy');
 const expiredVpn=resolveControllerConnectionPath({points:[],deviceIds:[goldId],referenceTimestamp:NOW,vpnReferenceTimestamp:NOW,feedStatus:'ready',vpnStatus:{source:'openvpn-session',state:'connected',observedAt:'2026-08-28T18:50:00.000Z'}});
 assert.equal(expiredVpn.stages.find(s=>s.id==='vpn').state,'unmonitored');
+// Baldwin Park: two registrations remain separate; page-load time is not evidence of a controller check.
+const old = '2026-08-27T10:00:00Z';
+const baldwin = (points, feedSource = 'database', fetchedAt = NOW, vpnStatus) => Object.fromEntries(
+  resolveControllerConnectionPath({ points, deviceIds: ['record-a', 'record-b'], referenceTimestamp: fetchedAt,
+    feedStatus: 'ready', vpnStatus, singleControllerCheck: { now: NOW, feedSource } }).stages.map(s => [s.id, s]));
+const historical = [point('pac_strategy_running', 1, old, 'record-a'), point('ch1_temperature_f', -35, old, 'record-a')];
+const last = baldwin([...historical, point('pac_io_communication_ok', 1, NOW, 'another-site')]);
+assert.deepEqual(Object.values(last).map(s => s.status), ['Not monitored', 'Stale', 'Not monitored', 'Not monitored', 'Stale', 'Connected']);
+assert.equal(last.delivery.observedAt, old);
+const noReadings = baldwin([]);
+assert.ok(Object.values(noReadings).slice(0,5).every(s => s.status === 'Not monitored'));
+assert.equal(baldwin([point('io_channel_fault_count', 0, NOW, 'record-a')]).io.status, 'Not monitored');
+const recovered = baldwin([...historical, point('node_red_pac_read_ok', 1, NOW, 'record-b')]);
+assert.equal(recovered.pacRead.status, 'Reading');
+assert.equal(recovered.delivery.status, 'Current');
+assert.equal(recovered.strategy.status, 'Not monitored');
+const conflict = baldwin([point('pac_strategy_running', 1, NOW, 'record-a'), point('node_red_pac_read_ok', 1, NOW, 'record-b')]);
+assert.ok([conflict.strategy, conflict.io, conflict.pacRead, conflict.delivery].every(s => s.status === 'Not monitored' && /not combined/.test(s.detail)));
+const cached = baldwin(historical, 'saved-database', old);
+assert.equal(cached.website.status, 'Not monitored');
+assert.equal(cached.strategy.status, 'Stale');
+assert.equal(baldwin(historical, 'database', old).website.status, 'Stale');
+assert.equal(baldwin([point('pac_strategy_running', 1, NOW, 'record-b')], 'mock-fallback').strategy.status, 'Not monitored');
+assert.equal(baldwin([], 'database', NOW, {source:'openvpn-session', state:'connected', observedAt:NOW}).vpn.status, 'Connected');
+assert.equal(baldwin([], 'database', NOW, {source:'openvpn-session', state:'connected', observedAt:old}).vpn.status, 'Not monitored');
 console.log('Controller connection-path tests passed for healthy, split-brain, stale, missing, and site-scoped states.');
 }

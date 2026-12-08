@@ -113,7 +113,8 @@ export function resolveControllerConnectionPath({
   feedStatus,
   maximumAgeMs = DEFAULT_MAXIMUM_AGE_MS,
   vpnStatus,
-  vpnReferenceTimestamp
+  vpnReferenceTimestamp,
+  singleControllerCheck
 }: {
   points: ConnectionTelemetryPoint[];
   deviceIds: string[];
@@ -121,9 +122,31 @@ export function resolveControllerConnectionPath({
   feedStatus: 'loading' | 'ready' | 'error';
   maximumAgeMs?: number;
   vpnReferenceTimestamp?: string;
+  // For a site with unresolved duplicate registrations. Evaluate actual observations
+  // against the current clock, never against the age of a cached page or another device.
+  singleControllerCheck?: { now: string; feedSource: string | null };
   vpnStatus?: { source: 'openvpn-session'; state: 'connected' | 'disconnected' | 'unknown'; observedAt: string | null };
 }): ControllerConnectionPath {
-  const scopedDeviceIds = [...new Set(deviceIds.filter(Boolean))];
+  let scopedDeviceIds = [...new Set(deviceIds.filter(Boolean))];
+  let ambiguous = false;
+  let latestReceipt: ConnectionTelemetryPoint | undefined;
+  const feedTimestamp = referenceTimestamp;
+  if (singleControllerCheck) {
+    referenceTimestamp = singleControllerCheck.now;
+    const now = Date.parse(referenceTimestamp);
+    const registered = new Set(scopedDeviceIds);
+    const reports = ['database', 'saved-database'].includes(singleControllerCheck.feedSource ?? '')
+      ? points.filter(p => registered.has(p.deviceId) && numericValue(p.latestValue) !== null &&
+        Date.parse(p.latestTimestamp) <= now + FUTURE_TOLERANCE_MS)
+        .sort((a, b) => Date.parse(b.latestTimestamp) - Date.parse(a.latestTimestamp))
+      : [];
+    const current = reports.filter(p => now - Date.parse(p.latestTimestamp) <= maximumAgeMs);
+    scopedDeviceIds = [...new Set((current.length ? current : reports).map(p => p.deviceId))];
+    ambiguous = scopedDeviceIds.length > 1;
+    if (ambiguous) scopedDeviceIds = []; // Never assemble a single controller path from competing reporters.
+    latestReceipt = reports.find(p => scopedDeviceIds.includes(p.deviceId));
+    points = reports;
+  }
   const heartbeat = resolveSignal(points, scopedDeviceIds, signalAliases.heartbeat, referenceTimestamp, maximumAgeMs);
   const pacReadOk = resolveSignal(points, scopedDeviceIds, signalAliases.pacReadOk, referenceTimestamp, maximumAgeMs);
   const strategyRunning = resolveSignal(points, scopedDeviceIds, signalAliases.strategyRunning, referenceTimestamp, maximumAgeMs);
@@ -138,7 +161,7 @@ export function resolveControllerConnectionPath({
   const vpn: ConnectionStage = {
     id: 'vpn', label: 'VPN and EPIC', source: 'openvpn-session',
     state: !vpnVerified ? 'unmonitored' : vpnStatus?.state === 'connected' ? 'healthy' : 'fault',
-    status: !vpnVerified ? 'VPN session unverified' : vpnStatus?.state === 'connected' ? 'Connected' : 'Disconnected',
+    status: !vpnVerified ? (singleControllerCheck ? 'Not monitored' : 'VPN session unverified') : vpnStatus?.state === 'connected' ? 'Connected' : 'Disconnected',
     detail: !vpnVerified ? 'Direct OpenVPN status is missing, stale, or unavailable. PAC reachability is separate.' :
       vpnStatus?.state === 'connected' ? 'OpenVPN confirms active sessions for the authorized PLC identities.' :
       'A successful OpenVPN check found at least one authorized PLC identity disconnected.',
@@ -156,7 +179,8 @@ export function resolveControllerConnectionPath({
   );
 
   let io: ConnectionStage;
-  if (!ioCommunicationOk && !ioReady && !ioChannelFaultCount) {
+  if ((!ioCommunicationOk && !ioReady && !ioChannelFaultCount) ||
+      (singleControllerCheck && !ioCommunicationOk && ioReady?.value !== 0 && !(ioChannelFaultCount && ioChannelFaultCount.value > 0))) {
     io = {
       id: 'io',
       label: 'Physical I/O boards',
@@ -217,7 +241,7 @@ export function resolveControllerConnectionPath({
   const deliveryEvidence = [heartbeat, pacReadOk, strategyRunning, ioCommunicationOk, ioChannelFaultCount]
     .filter((signal): signal is ResolvedSignal => signal !== null)
     .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))[0] ?? null;
-  const delivery: ConnectionStage = !deliveryEvidence
+  let delivery: ConnectionStage = !deliveryEvidence
     ? {
         id: 'delivery', label: 'Telemetry delivery', state: 'unmonitored', status: 'Not monitored',
         detail: 'No site-scoped health signal has reached PermaCool yet.', observedAt: null
@@ -233,7 +257,13 @@ export function resolveControllerConnectionPath({
           observedAt: deliveryEvidence.timestamp
         };
 
-  const website: ConnectionStage = feedStatus === 'loading'
+  if (singleControllerCheck && latestReceipt) {
+    const fresh = Date.parse(singleControllerCheck.now) - Date.parse(latestReceipt.latestTimestamp) <= maximumAgeMs;
+    delivery = { id: 'delivery', label: 'Telemetry delivery', state: fresh ? 'healthy' : 'stale',
+      status: fresh ? 'Current' : 'Stale', observedAt: latestReceipt.latestTimestamp,
+      detail: fresh ? 'A current reading from this controller reached PermaCool.' : 'The last stored controller reading is older than 45 seconds.' };
+  }
+  let website: ConnectionStage = feedStatus === 'loading'
     ? {
         id: 'website', label: 'PermaCool website', state: 'checking', status: 'Checking',
         detail: 'The protected telemetry API request is in progress.', observedAt: referenceTimestamp
@@ -248,6 +278,18 @@ export function resolveControllerConnectionPath({
           detail: 'The authenticated dashboard loaded the site-scoped telemetry API.', observedAt: referenceTimestamp
         };
 
+  if (singleControllerCheck) {
+    website.observedAt = feedTimestamp;
+    if (feedStatus === 'ready' && (singleControllerCheck.feedSource !== 'database' || !feedTimestamp)) {
+      website = { ...website, state: 'unmonitored', status: 'Not monitored', observedAt: null,
+        detail: 'Waiting for a verified response from the site telemetry API.' };
+    } else if (feedStatus === 'ready' && !(Math.abs(Date.parse(singleControllerCheck.now) - Date.parse(feedTimestamp!)) <= maximumAgeMs)) {
+      website = { ...website, state: 'stale', status: 'Stale', detail: 'No recent response from the site telemetry API.' };
+    }
+    if (ambiguous) for (const stage of [strategy, io, pacRead, delivery]) {
+      stage.detail = 'Multiple registered devices have readings. A single controller could not be identified; their checks are not combined.';
+    }
+  }
   const stages = [vpn, strategy, io, pacRead, delivery, website];
   const state = stages.some((stage) => stage.state === 'fault')
     ? 'fault'
