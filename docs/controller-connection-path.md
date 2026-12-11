@@ -17,4 +17,12 @@ The controller health package should publish these site- and device-scoped signa
 - `io_channel_fault_count`
 - `controller_heartbeat` when available
 
+On **Royle Oil (site-salinas) → Connectivity**, “I/O boards last checked” is the
+saved value of `pac_io_last_checked_unix_s` (Unix seconds); “Node-RED last
+reported” is the sample timestamp of `pac_io_communication_ok` from the same
+device. A 15-second report may repeat an earlier board check. If the original
+check time is unavailable, show “Not available”; do not infer it from the
+receipt, dashboard refresh, or heartbeat. These times describe communication,
+not verification of individual sensors or outputs.
+
 The website does not restart networking, PAC Control, Node-RED, or physical I/O. The previously discussed recovery watchdog remains deferred. Before it is implemented, its safe-state behavior and maximum 20-minute outage window must be reviewed against the installed controller strategy.

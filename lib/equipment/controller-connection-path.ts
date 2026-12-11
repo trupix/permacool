@@ -15,6 +15,7 @@ export type ConnectionStage = {
   status: string;
   detail: string;
   observedAt: string | null;
+  ioTimes?: { checkedAt: string | null; reportedAt: string | null };
 };
 
 export type ControllerConnectionPath = {
@@ -24,6 +25,7 @@ export type ControllerConnectionPath = {
 };
 
 type ResolvedSignal = {
+  deviceId: string;
   key: string;
   value: number;
   fresh: boolean;
@@ -82,7 +84,7 @@ function resolveSignal(
   const referenceTime = referenceTimestamp ? Date.parse(referenceTimestamp) : Date.now();
   const fresh = Number.isFinite(observedAt) && Number.isFinite(referenceTime) &&
     referenceTime - observedAt <= maximumAgeMs && observedAt - referenceTime <= FUTURE_TOLERANCE_MS;
-  return { key: point.key, value, fresh, timestamp: point.latestTimestamp };
+  return { deviceId: point.deviceId, key: point.key, value, fresh, timestamp: point.latestTimestamp };
 }
 
 function booleanStage(
@@ -114,13 +116,15 @@ export function resolveControllerConnectionPath({
   maximumAgeMs = DEFAULT_MAXIMUM_AGE_MS,
   vpnStatus,
   vpnReferenceTimestamp,
-  singleControllerCheck
+  singleControllerCheck,
+  showIoTimes = false
 }: {
   points: ConnectionTelemetryPoint[];
   deviceIds: string[];
   referenceTimestamp: string | null;
   feedStatus: 'loading' | 'ready' | 'error';
   maximumAgeMs?: number;
+  showIoTimes?: boolean;
   vpnReferenceTimestamp?: string;
   // For a site with unresolved duplicate registrations. Evaluate actual observations
   // against the current clock, never against the age of a cached page or another device.
@@ -225,6 +229,22 @@ export function resolveControllerConnectionPath({
         : `PAC reports ${communicationHealthy ? 'communication enabled' : 'communication unavailable'}, ${ioUnitReady ? 'I/O unit ready' : 'I/O unit not ready'}, and ${ioChannelFaultCount?.value ?? 'unknown'} channel fault(s).`,
       observedAt: ioCommunicationOk?.timestamp ?? ioReady?.timestamp ?? ioChannelFaultCount?.timestamp ?? null
     };
+  }
+
+  if (showIoTimes) {
+    // Repeated reports carry the same PAC check value. Never substitute the report
+    // timestamp, the page clock, or an age calculation for a missing check time.
+    const report = ioCommunicationOk?.key === 'pac_io_communication_ok' ? ioCommunicationOk : null;
+    const checked = report && points.find(p => p.deviceId === report.deviceId && p.key === 'pac_io_last_checked_unix_s');
+    const seconds = checked?.latestValue;
+    const checkedMs = typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds > 0 ? seconds * 1000 : NaN;
+    const reportMs = report ? Date.parse(report.timestamp) : NaN;
+    io.ioTimes = {
+      checkedAt: checked && checkedMs <= Date.parse(checked.latestTimestamp) && checkedMs <= reportMs
+        ? new Date(checkedMs).toISOString() : null,
+      reportedAt: Number.isFinite(reportMs) ? report!.timestamp : null
+    };
+    if (io.state === 'stale' && report && !report.fresh) io.detail = 'The last Node-RED I/O report is older than 45 seconds.';
   }
 
   const pacRead = booleanStage(

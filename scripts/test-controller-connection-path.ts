@@ -101,6 +101,26 @@ assert.equal(ioOnly([point('pac_io_communication_ok',-1)]).state,'checking');
 assert.notEqual(ioOnly([point('io_channel_fault_count',0)]).state,'healthy');
 assert.equal(ioOnly([point('pac_io_communication_ok',1,'2026-08-28T19:00:00.000Z')]).state,'healthy');
 assert.equal(ioOnly([point('pac_io_communication_ok',1,'2026-08-28T18:59:00.000Z')]).state,'stale');
+// Royle Oil: two uploads of the same field check must not look like two board scans.
+const checkedAt = '2026-08-28T18:35:00.000Z';
+const later = '2026-08-28T19:00:45.000Z';
+const royleIo = (points, now = NOW) => resolveControllerConnectionPath({
+  points, deviceIds:[DEVICE, 'other-controller'], referenceTimestamp:now, feedStatus:'ready', showIoTimes:true
+}).stages.find(s=>s.id==='io');
+const reported = (at, value = 1) => point('pac_io_communication_ok', value, at);
+const check = (value, report, device = DEVICE) => point('pac_io_last_checked_unix_s', value, report, device);
+const seconds = Date.parse(checkedAt)/1000;
+for (const at of [NOW, later]) {
+  assert.deepEqual(royleIo([reported(at),check(seconds,at)],at).ioTimes, {checkedAt,reportedAt:at});
+}
+assert.equal(royleIo([reported(later),check(Date.parse(NOW)/1000,later)],later).ioTimes.checkedAt,NOW);
+assert.deepEqual(royleIo([reported(later,-1),check(seconds,NOW)],later).ioTimes,{checkedAt,reportedAt:later});
+assert.deepEqual(royleIo([point('controller_heartbeat',1,later)],later).ioTimes,{checkedAt:null,reportedAt:null});
+assert.equal(royleIo([reported(NOW),check(seconds,NOW,'other-controller')]).ioTimes.checkedAt,null);
+for (const invalid of [0, null, false, seconds*1000, Date.parse(later)/1000]) {
+  assert.equal(royleIo([reported(NOW),check(invalid,NOW)]).ioTimes.checkedAt,null);
+}
+assert.equal(ioOnly([reported(NOW),check(seconds,NOW)]).ioTimes,undefined);
 const mixedDelivery = resolveControllerConnectionPath({points:[point('controller_heartbeat',1,'2026-08-28T18:00:00.000Z'),point('pac_strategy_running',1)],deviceIds:[DEVICE],referenceTimestamp:NOW,feedStatus:'ready'});
 assert.equal(mixedDelivery.stages.find(s=>s.id==='delivery').state,'healthy');
 assert.doesNotMatch(mixedDelivery.stages.find(s=>s.id==='delivery').detail,/heartbeat is current/);

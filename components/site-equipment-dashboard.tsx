@@ -1411,6 +1411,7 @@ export function SiteEquipmentDashboard({
   }, [singleControllerView]);
   const controllerConnectionPath = resolveControllerConnectionPath({
     vpnStatus,
+    showIoTimes: siteId === 'site-salinas' && view === 'connectivity',
     // VPN polling is independent of telemetry; new VPN checks can postdate the last telemetry fetch.
     vpnReferenceTimestamp: siteId === 'site-golddrop' ? new Date().toISOString() : undefined,
     points: telemetry.points,
@@ -1633,9 +1634,18 @@ export function SiteEquipmentDashboard({
                     <small>{stage.label}</small>
                     <strong>{stage.status}</strong>
                     <p>{stage.detail}</p>
-                    <time dateTime={stage.observedAt ?? undefined}>
+                    {stage.ioTimes ? (
+                      <>
+                        <time dateTime={stage.ioTimes.checkedAt ?? undefined}>
+                          I/O boards last checked: {formatTimestamp(stage.ioTimes.checkedAt, true)}
+                        </time>
+                        <time dateTime={stage.ioTimes.reportedAt ?? undefined}>
+                          Node-RED last reported: {formatTimestamp(stage.ioTimes.reportedAt, true)}
+                        </time>
+                      </>
+                    ) : <time dateTime={stage.observedAt ?? undefined}>
                       {stage.observedAt ? `Observed ${formatTimestamp(stage.observedAt, true)}` : 'No signal received'}
-                    </time>
+                    </time>}
                   </div>
                 </article>
                 {index < controllerConnectionPath.stages.length - 1 ? (
