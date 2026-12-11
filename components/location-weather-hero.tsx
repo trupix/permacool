@@ -25,7 +25,7 @@ import {
 } from '@/lib/site-location';
 import type { SiteWeatherData } from '@/lib/site-weather';
 
-const WEATHER_REFRESH_MS = 15 * 60_000;
+const WEATHER_REFRESH_MS = 5 * 60_000;
 
 type WeatherState = {
   status: 'loading' | 'ready' | 'error';
@@ -58,8 +58,7 @@ function formatObservationAge(minutes: number | null) {
   if (minutes === null) return 'age unavailable';
   if (minutes < 2) return 'just now';
   if (minutes < 60) return `${minutes} minutes ago`;
-  const hours = Math.round(minutes / 60);
-  return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  return `${Math.floor(minutes / 60)} hr ${minutes % 60} min ago`;
 }
 
 export function LocationWeatherHero({
@@ -200,14 +199,14 @@ export function LocationWeatherHero({
         <div className="salinas-dashboard__weather-dock">
           <div className="salinas-dashboard__weather-now">
             <span>
-              Latest observed conditions
+              Outdoor temperature
               {weather.status === 'loading' ? <RefreshCw className="salinas-dashboard__spin" size={14} /> : null}
             </span>
             <div>
               <strong>{formatValue(weather.data.observation.temperatureF)}</strong>
               <sup>°F</sup>
             </div>
-            <p>{weather.data.observation.stationName}</p>
+            <p><a href={weather.data.observation.sourceUrl} target="_blank" rel="noreferrer">{weather.data.observation.stationName}</a></p>
             <small>
               Observed {formatTimestamp(weather.data.observation.observedAt)} ·{' '}
               {formatObservationAge(weather.data.observation.ageMinutes)}
@@ -266,13 +265,14 @@ export function LocationWeatherHero({
           <footer className="salinas-dashboard__weather-dock-footer">
             <div>
               <Cpu size={15} />
-              <span>Condenser ambient input: PLC inlet-air first, then this NWS observation</span>
+              <span>Condenser ambient input: PLC inlet-air first, then observed outdoor temperature</span>
             </div>
             <b className={weather.data.observation.isCurrent ? 'is-current' : 'is-stale'}>
               {weather.data.observation.isCurrent ? 'Fallback ready' : 'Observation stale'}
             </b>
             <small>
-              Station {weather.data.observation.stationId} · Dashboard checked {formatTimestamp(weather.data.fetchedAt)}
+              {weather.data.observation.conditionsObservedAt ? `Other conditions: ${weather.data.observation.conditionsStationId} at ${formatTimestamp(weather.data.observation.conditionsObservedAt)} · ` : ''}
+              Dashboard checks every 5 min · Last checked {formatTimestamp(weather.data.fetchedAt)}
             </small>
           </footer>
         </div>

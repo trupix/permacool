@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { hasDatabaseUrl } from '@/lib/env';
 import { parseSiteAddressInput } from '@/server/provisioning-input';
 import type { Site } from '@/types/domain';
+import { distanceKm, nearbyMetars, rankObservedTemperatures, type WeatherStation } from './nearby-metar';
 
 const NWS_USER_AGENT = process.env.NWS_USER_AGENT ?? 'PermaCoolOps/1.0 (operations@perma.cool)';
 const OBSERVATION_CURRENT_MS = 90 * 60_000;
@@ -72,6 +73,7 @@ type NwsPointProperties = {
 
 type NwsStationFeature = {
   id?: unknown;
+  geometry?: { coordinates?: unknown };
   properties?: {
     stationIdentifier?: unknown;
     name?: unknown;
@@ -84,11 +86,7 @@ type ResolvedWeatherLocation = {
   longitude: number;
   hourlyUrl: string;
   gridUrl: string;
-  stations: Array<{
-    stationId: string;
-    stationName: string | null;
-    observationUrl: string;
-  }>;
+  stations: WeatherStation[];
   imageryUrl: string;
 };
 
@@ -107,7 +105,7 @@ function temperatureF(quantity: QuantitativeValue | undefined): number | null {
   const unit = typeof quantity?.unitCode === 'string' ? quantity.unitCode : '';
   if (unit.endsWith(':degC')) return (value * 9) / 5 + 32;
   if (unit.endsWith(':K')) return ((value - 273.15) * 9) / 5 + 32;
-  return value;
+  return unit.endsWith(':degF') ? value : null;
 }
 
 function windMph(quantity: QuantitativeValue | undefined): number | null {
@@ -303,6 +301,7 @@ export async function resolveWeatherLocation(site: Site): Promise<ResolvedWeathe
     return stationId
       ? [{
           stationId,
+          distanceKm: distanceKm(geocoded.latitude, geocoded.longitude, station.geometry?.coordinates),
           stationName: typeof station.properties?.name === 'string' ? station.properties.name : null,
           observationUrl: `https://api.weather.gov/stations/${stationId}/observations/latest`
         }]
@@ -325,7 +324,7 @@ export async function fetchBestObservation(
   stations: ResolvedWeatherLocation['stations'],
   headers: Record<string, string>
 ) {
-  const results = await Promise.allSettled(stations.map(async (station) => {
+  const nwsRequests = stations.map(async (station) => {
     const response = await fetch(station.observationUrl, {
       headers,
       signal: AbortSignal.timeout(8_000),
@@ -338,27 +337,30 @@ export async function fetchBestObservation(
     }
     const observedAtMs = Date.parse(payload.properties.timestamp);
     const observedTemperatureF = temperatureF(payload.properties.temperature);
-    const isCurrent =
-      Number.isFinite(observedAtMs) &&
-      Date.now() - observedAtMs <= OBSERVATION_CURRENT_MS;
     return {
       station,
       observed: payload.properties,
       observedAtMs,
       observedTemperatureF,
-      usable: isCurrent && observedTemperatureF !== null
+      source: 'nws_observation' as const,
+      sourceUrl: station.observationUrl
     };
-  }));
-
-  const observations = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
-  observations.sort((left, right) =>
-    Number(right.usable) - Number(left.usable) ||
-    Number(right.observedTemperatureF !== null) - Number(left.observedTemperatureF !== null) ||
-    right.observedAtMs - left.observedAtMs
-  );
-  const selected = observations[0];
+  });
+  const [metars, results] = await Promise.all([
+    nearbyMetars(stations, headers['User-Agent'] ?? NWS_USER_AGENT).catch(() => []),
+    Promise.allSettled(nwsRequests)
+  ]);
+  const now = Date.now();
+  const observations = rankObservedTemperatures(results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []), now);
+  const selected = rankObservedTemperatures<(typeof observations)[number] | (typeof metars)[number]>([...observations, ...metars], now)[0];
   if (!selected) throw new Error('NWS observation requests failed for all nearby stations.');
-  return selected;
+  const conditions = observations[0];
+  return {
+    ...selected,
+    usable: selected.observedTemperatureF !== null && now - selected.observedAtMs <= OBSERVATION_CURRENT_MS,
+    conditions,
+    observed: conditions?.observed ?? ({} as ObservationProperties)
+  };
 }
 
 export async function GET(
@@ -430,7 +432,7 @@ export async function GET(
     const period = firstCurrentPeriod(hourly?.properties?.periods);
 
     const now = Date.now();
-    const observedAt = observed.timestamp as string;
+    const observedAt = new Date(selectedObservation.observedAtMs).toISOString();
     const observedAtMs = Date.parse(observedAt);
     const observationAgeMinutes = Number.isFinite(observedAtMs)
       ? Math.max(0, Math.round((now - observedAtMs) / 60_000))
@@ -493,11 +495,10 @@ export async function GET(
         },
         imageryUrl: location.imageryUrl,
         observation: {
-          stationId: typeof observed.stationId === 'string' ? observed.stationId : selectedObservation.station.stationId,
-          stationName:
-            typeof observed.stationName === 'string'
-              ? observed.stationName
-              : selectedObservation.station.stationName ?? selectedObservation.station.stationId,
+          stationId: selectedObservation.station.stationId,
+          stationName: selectedObservation.station.stationName ?? selectedObservation.station.stationId,
+          conditionsStationId: selectedObservation.conditions?.station.stationId ?? null,
+          conditionsObservedAt: selectedObservation.conditions ? new Date(selectedObservation.conditions.observedAtMs).toISOString() : null,
           temperatureF: observedTemperatureF,
           humidityPercent: quantityValue(observed.relativeHumidity),
           dewpointF: temperatureF(observed.dewpoint),
@@ -514,20 +515,20 @@ export async function GET(
           observedAt,
           ageMinutes: observationAgeMinutes,
           isCurrent: observationIsCurrent,
-          source: 'National Weather Service station observation',
-          sourceUrl: selectedObservation.station.observationUrl
+          source: selectedObservation.source === 'noaa_metar' ? 'NOAA Aviation Weather Center station observation' : 'National Weather Service station observation',
+          sourceUrl: selectedObservation.sourceUrl
         },
         forecast,
         ambientFallback: {
           temperatureF: observationIsCurrent && observedTemperatureF !== null ? observedTemperatureF : null,
-          source: 'nws_observation',
+          source: selectedObservation.source,
           observedAt
         },
         fetchedAt: new Date(now).toISOString()
       },
       {
         headers: {
-          'Cache-Control': 'private, max-age=300, stale-while-revalidate=1800'
+          'Cache-Control': 'private, no-cache'
         }
       }
     );

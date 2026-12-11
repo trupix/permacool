@@ -2013,14 +2013,14 @@ export function SiteEquipmentDashboard({
             <div className="salinas-dashboard__weather-dock">
               <div className="salinas-dashboard__weather-now">
                 <span>
-                  Latest observed conditions
+                  Outdoor temperature
                   {weather.status === 'loading' ? <RefreshCw className="salinas-dashboard__spin" size={14} /> : null}
                 </span>
                 <div>
                   <strong>{formatValue(weather.data.observation.temperatureF, '', 0)}</strong>
                   <sup>°F</sup>
                 </div>
-                <p>{weather.data.observation.stationName}</p>
+                <p><a href={weather.data.observation.sourceUrl} target="_blank" rel="noreferrer">{weather.data.observation.stationName}</a></p>
                 <small>
                   Observed {formatTimestamp(weather.data.observation.observedAt)} · {formatObservationAge(weather.data.observation.ageMinutes)}
                 </small>
@@ -2068,12 +2068,13 @@ export function SiteEquipmentDashboard({
               <footer className="salinas-dashboard__weather-dock-footer">
                 <div>
                   <Cpu size={15} />
-                  <span>Condenser ambient input: PLC inlet-air first, then this NWS observation</span>
+                  <span>Condenser ambient input: PLC inlet-air first, then observed outdoor temperature</span>
                 </div>
                 <b className={weather.data.observation.isCurrent ? 'is-current' : 'is-stale'}>
                   {weather.data.observation.isCurrent ? 'Fallback ready' : 'Observation stale'}
                 </b>
-                <small>Station {weather.data.observation.stationId} · Dashboard checked {formatTimestamp(weather.data.fetchedAt)}</small>
+                <small>{weather.data.observation.conditionsObservedAt ? `Other conditions: ${weather.data.observation.conditionsStationId} at ${formatTimestamp(weather.data.observation.conditionsObservedAt)} · ` : ''}
+                  Dashboard checks every 5 min · Last checked {formatTimestamp(weather.data.fetchedAt)}</small>
               </footer>
             </div>
           ) : (
