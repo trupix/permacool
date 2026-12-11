@@ -8,6 +8,8 @@ export type SiteWeatherData = {
   observation: {
     stationId: string;
     stationName: string;
+    conditionsStationId: string | null;
+    conditionsObservedAt: string | null;
     temperatureF: number | null;
     humidityPercent: number | null;
     dewpointF: number | null;
@@ -44,7 +46,7 @@ export type SiteWeatherData = {
   } | null;
   ambientFallback: {
     temperatureF: number | null;
-    source: 'nws_observation';
+    source: 'nws_observation' | 'noaa_metar';
     observedAt: string;
   };
   fetchedAt: string;

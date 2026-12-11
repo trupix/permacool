@@ -20,7 +20,7 @@ export async function attachSavedEventWeather(siteId: string) {
 
 export async function collectSiteWeather() {
   const sites = await db.site.findMany({ include: { provisioningDetails: true } });
-  const slot = new Date(Math.floor(Date.now() / 900000) * 900000);
+  const slot = new Date(Math.floor(Date.now() / 300000) * 300000);
   return Promise.all(sites.map(async site => {
     try {
       const existing = await db.$queryRaw<Array<{ station: string }>>`SELECT station FROM "SiteWeatherSnapshot" WHERE "siteId" = ${site.id} AND "slotAt" = ${slot}`;
@@ -32,7 +32,8 @@ export async function collectSiteWeather() {
           VALUES (${site.id}, ${slot}, ${new Date(observation.observedAtMs)}, ${observation.observedTemperatureF}, ${observation.station.stationId})
           ON CONFLICT ("siteId", "slotAt") DO NOTHING`;
       }
-      const attached = await attachSavedEventWeather(site.id);
+      // New events attach on ingestion. Keep the history catch-up scan at its old cadence.
+      const attached = slot.getUTCMinutes() % 15 === 0 ? await attachSavedEventWeather(site.id) : 0;
       return { siteId: site.id, status: 'saved', attached };
     } catch { return { siteId: site.id, status: 'weather_unavailable' }; }
   }));
