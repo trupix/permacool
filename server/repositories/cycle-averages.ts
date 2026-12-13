@@ -4,7 +4,7 @@ import { shouldUseDatabase } from './shared';
 
 // Only adjacent, fresh enabled samples establish observed operating time.
 // Missing communication is never silently counted as system-on time.
-export const getSiteCycleAverages = unstable_cache(async (siteId: string) => {
+const readCycleAverages = unstable_cache(async (siteId: string, _window: number) => {
   if (!shouldUseDatabase()) return [];
   const points = await db.telemetryPoint.findMany({ where: { device: { siteId }, key: { in: ['ch1_system_on','ch2_system_on','ch3_system_on','ch4_system_on'] } }, select: { deviceId: true, key: true } });
   const windows: Array<{ deviceId: string; channel: string; start: Date; end: Date }> = [];
@@ -97,6 +97,11 @@ export const getSiteCycleAverages = unstable_cache(async (siteId: string) => {
       offLow: off.length ? Math.min(...off) : null, offHigh: off.length ? Math.max(...off) : null,
       betweenLow: between.length ? Math.min(...between) : null, betweenHigh: between.length ? Math.max(...between) : null };
   }));
-}, ['system-on-cycle-averages-v5-temperature'], { revalidate: 1800 });
+}, ['system-on-cycle-averages-v6-temperature'], { revalidate: 1800 });
+
+export function getSiteCycleAverages(siteId: string) {
+  // Match the visible timer's fixed half-hour boundaries even after an idle day.
+  return readCycleAverages(siteId, Math.floor(Date.now() / 1_800_000));
+}
 
 export type CycleAverageRows = Awaited<ReturnType<typeof getSiteCycleAverages>>;

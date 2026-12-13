@@ -26,27 +26,30 @@ export async function getSiteEquipmentEvents(
   // Exports bypass the display cache so they keep their existing fresh-read behavior.
   return options.fresh
     ? loadSiteEquipmentEvents(siteId, limit, offset)
-    : getSavedSiteEquipmentEvents(siteId, limit, offset);
+    : getSavedSiteEquipmentEvents(siteId, limit, offset, Math.floor(Date.now() / 30_000));
 }
 
+// Time-based revalidation alone can serve the previous snapshot on the first
+// visit after a long idle period. Include the refresh window in the cache key.
 const getSavedSiteEquipmentEvents = unstable_cache(
-  loadSiteEquipmentEvents,
-  ['site-equipment-event-details-v1'],
+  (siteId: string, limit: number, offset: number, _window: number) =>
+    loadSiteEquipmentEvents(siteId, limit, offset),
+  ['site-equipment-event-details-v2'],
   { revalidate: 30 }
 );
 
 // Only the entry page is shared. Do not cache arbitrary user-provided cutoffs.
 const getLatestHistoryPage = unstable_cache(
-  async (siteId: string, limit: number) => {
+  async (siteId: string, limit: number, _window: number) => {
     const through = new Date().toISOString();
     return { ...await loadSiteEquipmentEvents(siteId, limit, 0, through), through };
   },
-  ['event-history-entry-v2'],
+  ['event-history-entry-v3'],
   { revalidate: 30 }
 );
 
 export async function getHistoryPage(siteId: string, limit: number, offset: number, through?: string) {
-  if (!through && offset === 0) return getLatestHistoryPage(siteId, limit);
+  if (!through && offset === 0) return getLatestHistoryPage(siteId, limit, Math.floor(Date.now() / 30_000));
   const cutoff = through ?? new Date().toISOString();
   return { ...await loadSiteEquipmentEvents(siteId, limit, offset, cutoff), through: cutoff };
 }
