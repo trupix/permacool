@@ -6,9 +6,14 @@ const path = require('node:path');
 const { isFastTelemetryKey, mergeTelemetryPoints } = require(
   path.join(__dirname, '..', 'lib', 'telemetry-groups.ts')
 );
+const { resolveSensorPoint } = require(path.join(__dirname, '..', 'lib', 'equipment', 'telemetry.ts'));
 
 for (const key of [
   'ch1_high_pressure',
+  'valid_ch2_low_pressure',
+  'simulated_ch1_temperature_c',
+  'simulated_ch2_high_pressure',
+  'valid_ch1_pump_amps',
   'ch2_high_pressure_psi',
   'ch1_low_pressure',
   'ch2_lowside_pressure',
@@ -36,6 +41,7 @@ for (const key of [
 
 for (const key of [
   'ch1_compressor_runtime_min',
+  'simulated_ch1_compressor_runtime_min',
   'ch2_chiller_run',
   'ch1_system_on',
   'ch2_high_pressure_stop',
@@ -83,5 +89,32 @@ const olderMerge = mergeTelemetryPoints(merged, [
 
 assert.equal(olderMerge.find((point) => isFastTelemetryKey(point.key))?.value, 43.8);
 
-console.log('Telemetry group tests passed.');
+const sample = (key, latestValue, second, deviceId = 'epic-01') => ({
+  deviceId, key, latestValue, latestTimestamp: new Date(second * 1000).toISOString()
+});
+for (const ch of ['ch1', 'ch2']) {
+  for (const sensor of ['temperature_c', 'high_pressure', 'low_pressure', 'pump_amps', 'compressor_amps']) {
+    const key = ch + '_' + sensor;
+    const read = (points) => resolveSensorPoint(points, [key, key + '_psi']);
+    const old = sample(key, 10, 1);
+    const sim = sample('simulated_' + key, 1, 2);
+    const invalid = sample('valid_' + key, 0, 2);
+    assert.equal(read([old]).point, old);
+    assert.equal(read([old, { ...sim, deviceId: 'epic-02' }]).point, old);
+    assert.equal(read([old, sample('simulated_ch3_' + sensor, 1, 2)]).point, old);
+    assert.equal(read([sim, invalid]).status, 'Simulated');
+    const masked = mergeTelemetryPoints([old], [sim, invalid]);
+    assert.equal(read(masked).status, 'Simulated');
+    assert.equal(read(masked).point, undefined);
+    assert.equal(read([old, invalid]).status, 'Unavailable');
+    assert.equal(read(mergeTelemetryPoints(masked, [sample(invalid.key, 0, 3)])).status, 'Unavailable');
+    const cleared = mergeTelemetryPoints(masked, [sample(sim.key, 0, 3), sample(invalid.key, 1, 3)]);
+    assert.equal(read(cleared).status, 'Unavailable');
+    const restored = mergeTelemetryPoints(cleared, [sample(key, 0, 3)]);
+    assert.equal(read(restored).point.latestValue, 0);
+    assert.equal(read(mergeTelemetryPoints(restored, masked)).point.latestValue, 0);
+  }
+}
+
+console.log('Telemetry group and sensor quality tests passed.');
 }

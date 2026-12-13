@@ -12,7 +12,8 @@ function normalizeTelemetryKey(value: string): string {
 }
 
 export function isFastTelemetryKey(key: string): boolean {
-  return FAST_TELEMETRY_KEY_PATTERN.test(normalizeTelemetryKey(key));
+  const normalized = normalizeTelemetryKey(key);
+  return FAST_TELEMETRY_KEY_PATTERN.test(normalized.replace(/^(?:simulated|valid)(?=ch[1-5])/, ''));
 }
 
 export function mergeTelemetryPoints<T extends TelemetryPointIdentity>(

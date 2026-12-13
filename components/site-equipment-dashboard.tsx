@@ -39,7 +39,7 @@ import { resolveControllerConnectionPath } from '@/lib/equipment/controller-conn
 import { ConnectionHealthAnnouncer } from '@/components/connection-health-context';
 import { hasConnectionHealthNav, hasConnectionHealthPanel } from '@/lib/equipment/connection-health-sites';
 import { deriveOperatingSequence, deriveSharedPumpSequence } from '@/lib/equipment/operating-sequence';
-import { normalizeTelemetryKey, resolveTelemetryPoint } from '@/lib/equipment/telemetry';
+import { normalizeTelemetryKey, resolveSensorPoint, resolveTelemetryPoint, type SensorStatus } from '@/lib/equipment/telemetry';
 import {
   formatFacilityAddress,
   hasCompleteFacilityAddress,
@@ -323,6 +323,7 @@ type BooleanSignal = {
 };
 
 type AssetSignals = {
+  sensorStatus: Partial<Record<'temperature' | 'highPressure' | 'lowPressure' | 'compressorAmps' | 'pumpAmps', SensorStatus>>;
   temperature: NumericSignal | null;
   highPressure: NumericSignal | null;
   lowPressure: NumericSignal | null;
@@ -440,17 +441,17 @@ function signalsForChannel(
   const scopedPoints = telemetryDeviceId
     ? points.filter((point) => point.deviceId === telemetryDeviceId)
     : points;
-  const temperature = resolveTelemetryPoint(scopedPoints, [`${prefix}_temperature_f`, `${prefix}_temperature_c`, `${prefix}_temperature`, `${prefix}_ai_temperature`]);
-  const highPressure = resolveTelemetryPoint(scopedPoints, [`${prefix}_high_pressure`, `${prefix}_high_pressure_psi`, `${prefix}_highside_pressure`, `${prefix}_ai_high_pressure`]);
-  const lowPressure = resolveTelemetryPoint(scopedPoints, [`${prefix}_low_pressure`, `${prefix}_low_pressure_psi`, `${prefix}_lowside_pressure`, `${prefix}_ai_low_pressure`]);
-  const compressorAmps = resolveTelemetryPoint(scopedPoints, [
+  const temperature = resolveSensorPoint(scopedPoints, [`${prefix}_temperature_f`, `${prefix}_temperature_c`, `${prefix}_temperature`, `${prefix}_ai_temperature`]);
+  const highPressure = resolveSensorPoint(scopedPoints, [`${prefix}_high_pressure`, `${prefix}_high_pressure_psi`, `${prefix}_highside_pressure`, `${prefix}_ai_high_pressure`]);
+  const lowPressure = resolveSensorPoint(scopedPoints, [`${prefix}_low_pressure`, `${prefix}_low_pressure_psi`, `${prefix}_lowside_pressure`, `${prefix}_ai_low_pressure`]);
+  const compressorAmps = resolveSensorPoint(scopedPoints, [
     `${prefix}compressoramps`,
     `${prefix}_compressor_amps`,
     `${prefix}_compressoramps`,
     `${prefix}_ai_compressor_amps`,
     `${prefix}_amps`
   ]);
-  const pumpAmps = resolveTelemetryPoint(scopedPoints, [
+  const pumpAmps = resolveSensorPoint(scopedPoints, [
     `${prefix}_pump_amps`,
     `${prefix}_pumpamps`,
     `${prefix}_ai_pump_amps`
@@ -510,6 +511,13 @@ function signalsForChannel(
   ];
 
   return {
+    sensorStatus: {
+      temperature: temperature.status,
+      highPressure: highPressure.status,
+      lowPressure: lowPressure.status,
+      compressorAmps: compressorAmps.status,
+      pumpAmps: pumpAmps.status
+    },
     // The deployed keys end in `_c`, but the user verified that their raw readings are Fahrenheit.
     temperature: pointNumber(temperature.point, referenceTimestamp),
     highPressure: pointNumber(highPressure.point, referenceTimestamp),
@@ -1263,9 +1271,14 @@ export function SiteEquipmentDashboard({
       analyses.map((analysis) => selector(analysis.signals)).find((signal): signal is T => signal !== null) ??
       null;
 
+    // A flagged shared sensor must not fall through to a different channel.
+    const temperatureSource = firstSignal((s) => s.temperature || s.sensorStatus.temperature ? s : null);
+    const pumpSource = firstSignal((s) => s.pumpAmps || s.sensorStatus.pumpAmps ? s : null);
     return {
-      temperature: firstSignal((signals) => signals.temperature),
-      pumpAmps: firstSignal((signals) => signals.pumpAmps),
+      temperature: temperatureSource?.temperature ?? null,
+      temperatureStatus: temperatureSource?.sensorStatus.temperature,
+      pumpAmps: pumpSource?.pumpAmps ?? null,
+      pumpStatus: pumpSource?.sensorStatus.pumpAmps,
       pumpOutput: firstSignal((signals) => signals.pumpOutput),
       systemOn: firstSignal((signals) => signals.systemOn)
     };
@@ -2443,6 +2456,7 @@ export function SiteEquipmentDashboard({
               <TelemetryDial3D
                 label="Process temperature"
                 value={sharedProcessLoop.temperature?.value ?? null}
+                status={sharedProcessLoop.temperatureStatus}
                 unit="°F"
                 minimum={-50}
                 maximum={100}
@@ -2456,6 +2470,7 @@ export function SiteEquipmentDashboard({
               <TelemetryDial3D
                 label="Pump current"
                 value={sharedProcessLoop.pumpAmps?.value ?? null}
+                status={sharedProcessLoop.pumpStatus}
                 unit="A"
                 minimum={0}
                 maximum={120}
@@ -2545,13 +2560,13 @@ export function SiteEquipmentDashboard({
 
                 <div className="salinas-dashboard__gauge-grid">
                   {!siteUsesSharedProcessLoop ? (
-                    <TelemetryDial3D label="Process temperature" value={temperatureValue} unit="°F" minimum={-50} maximum={100} detail={temperatureIsDemo ? 'Local demo signal' : signalDetail(signals.temperature, 'Display range', telemetry.status === 'error')} accent="cyan" demo={temperatureIsDemo} goal={PROCESS_TEMPERATURE_GOAL} zones={PROCESS_TEMPERATURE_ZONES} scale={PROCESS_TEMPERATURE_SCALE} renderer="glossy-svg" />
+                    <TelemetryDial3D label="Process temperature" status={signals.sensorStatus.temperature} value={temperatureValue} unit="°F" minimum={-50} maximum={100} detail={temperatureIsDemo ? 'Local demo signal' : signalDetail(signals.temperature, 'Display range', telemetry.status === 'error')} accent="cyan" demo={temperatureIsDemo} goal={PROCESS_TEMPERATURE_GOAL} zones={PROCESS_TEMPERATURE_ZONES} scale={PROCESS_TEMPERATURE_SCALE} renderer="glossy-svg" />
                   ) : null}
-                  <TelemetryDial3D label="Discharge pressure" value={dischargeValue} unit="PSI" minimum={0} maximum={500} detail={dischargeIsDemo ? 'Local demo signal' : signalDetail(signals.highPressure, 'Discharge range', telemetry.status === 'error')} accent="gold" demo={dischargeIsDemo} zones={DISCHARGE_PRESSURE_ZONES} scale={DISCHARGE_PRESSURE_SCALE} renderer="glossy-svg" />
-                  <TelemetryDial3D label="Suction pressure" value={suctionValue} unit="PSI" minimum={-14.7} maximum={300} detail={suctionIsDemo ? 'Local demo signal' : signalDetail(signals.lowPressure, 'Suction range', telemetry.status === 'error')} accent="violet" demo={suctionIsDemo} zones={SUCTION_PRESSURE_ZONES} scale={SUCTION_PRESSURE_SCALE} renderer="glossy-svg" />
-                  <TelemetryDial3D label="Compressor current" value={currentValue} unit="A" minimum={0} maximum={120} detail={currentIsDemo ? 'Local demo signal' : signalDetail(signals.compressorAmps, ampsReference.length ? `Catalog RLA ${ampsReference.join('-')} A` : 'Current range', telemetry.status === 'error')} accent="lime" demo={currentIsDemo} renderer="glossy-svg" />
+                  <TelemetryDial3D label="Discharge pressure" status={signals.sensorStatus.highPressure} value={dischargeValue} unit="PSI" minimum={0} maximum={500} detail={dischargeIsDemo ? 'Local demo signal' : signalDetail(signals.highPressure, 'Discharge range', telemetry.status === 'error')} accent="gold" demo={dischargeIsDemo} zones={DISCHARGE_PRESSURE_ZONES} scale={DISCHARGE_PRESSURE_SCALE} renderer="glossy-svg" />
+                  <TelemetryDial3D label="Suction pressure" status={signals.sensorStatus.lowPressure} value={suctionValue} unit="PSI" minimum={-14.7} maximum={300} detail={suctionIsDemo ? 'Local demo signal' : signalDetail(signals.lowPressure, 'Suction range', telemetry.status === 'error')} accent="violet" demo={suctionIsDemo} zones={SUCTION_PRESSURE_ZONES} scale={SUCTION_PRESSURE_SCALE} renderer="glossy-svg" />
+                  <TelemetryDial3D label="Compressor current" status={signals.sensorStatus.compressorAmps} value={currentValue} unit="A" minimum={0} maximum={120} detail={currentIsDemo ? 'Local demo signal' : signalDetail(signals.compressorAmps, ampsReference.length ? `Catalog RLA ${ampsReference.join('-')} A` : 'Current range', telemetry.status === 'error')} accent="lime" demo={currentIsDemo} renderer="glossy-svg" />
                   {!siteUsesSharedProcessLoop ? (
-                    <TelemetryDial3D label="Pump current" value={pumpCurrentValue} unit="A" minimum={0} maximum={120} detail={signalDetail(signals.pumpAmps, 'Awaiting sensor', telemetry.status === 'error')} accent="cyan" renderer="glossy-svg" />
+                    <TelemetryDial3D label="Pump current" status={signals.sensorStatus.pumpAmps} value={pumpCurrentValue} unit="A" minimum={0} maximum={120} detail={signalDetail(signals.pumpAmps, 'Awaiting sensor', telemetry.status === 'error')} accent="cyan" renderer="glossy-svg" />
                   ) : null}
                 </div>
 

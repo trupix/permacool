@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { FlaskConical, CircleHelp } from 'lucide-react';
+import type { SensorStatus } from '@/lib/equipment/telemetry';
 import {
   ACESFilmicToneMapping,
   AdditiveBlending,
@@ -60,6 +62,7 @@ export type TelemetryDialScale = {
 };
 
 type TelemetryDial3DProps = {
+  status?: SensorStatus;
   label: string;
   value: number | null;
   unit: string;
@@ -556,7 +559,26 @@ function disposeScene(scene: Scene) {
   });
 }
 
-export function TelemetryDial3D({
+export function TelemetryDial3D({ status, ...props }: TelemetryDial3DProps) {
+  if (!status) return <ReadingDial {...props} />;
+
+  // Omit the entire meter, including its needle and accessible numeric value.
+  const Icon = status === 'Simulated' ? FlaskConical : CircleHelp;
+  return (
+    <article className={`salinas-dashboard__dial salinas-dashboard__dial--${props.accent ?? 'cyan'}`} aria-label={props.label}>
+      <header className="salinas-dashboard__dial-heading">
+        <span>{props.label}</span>
+        <small>{status}</small>
+      </header>
+      <div className="salinas-dashboard__dial-canvas salinas-dashboard__dial-placeholder" aria-hidden="true">
+        <Icon size={32} strokeWidth={1.5} />
+        <span>{status === 'Simulated' ? 'Simulation active' : 'No valid reading'}</span>
+      </div>
+    </article>
+  );
+}
+
+function ReadingDial({
   label,
   value,
   unit,
