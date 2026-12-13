@@ -57,6 +57,8 @@ function formatUpdatedAt(value: string) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime()) || date.getTime() === 0) return 'Catalog default';
   return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles',
+    timeZoneName: 'short',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
