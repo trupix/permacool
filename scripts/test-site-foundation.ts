@@ -242,7 +242,7 @@ assert.doesNotMatch(dashboard, /Salinas operating site|3558 E 8th St|22 HP Russe
 assert.match(dashboard, /system\.condensers\.map/);
 assert.match(
   dashboard,
-  /system\.condensers\.map[\s\S]*<TelemetryDial3D label="Process temperature"[\s\S]*<TelemetryDial3D label="Discharge pressure"[\s\S]*<TelemetryDial3D label="Suction pressure"[\s\S]*<TelemetryDial3D label="Compressor current"[\s\S]*<TelemetryDial3D label="Pump current"/,
+  /system\.condensers\.map[\s\S]*<TelemetryDial3D label="Process temperature"[\s\S]*<TelemetryDial3D label="High Pressure" status=\{signals\.sensorStatus\.highPressure\} value=\{dischargeValue\}[\s\S]*<TelemetryDial3D label="Low Pressure" status=\{signals\.sensorStatus\.lowPressure\} value=\{suctionValue\}[\s\S]*<TelemetryDial3D label="Compressor current"[\s\S]*<TelemetryDial3D label="Pump current"/,
   'Sites without a shared process loop must retain the five-gauge Live foundation.'
 );
 assert.match(dashboard, /signals\.temperature\?\.value \?\?[\s\S]*: null\)/);
