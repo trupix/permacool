@@ -2091,7 +2091,7 @@ export function SiteEquipmentDashboard({
             <div className="salinas-dashboard__weather-dock is-empty">
               <CircleAlert size={22} />
               <div>
-                <strong>Weather feed unavailable</strong>
+                <strong>{weather.status === 'loading' ? 'Checking local weather…' : 'Weather feed unavailable'}</strong>
                 <p>{weather.error ?? 'Waiting for the latest NWS station observation.'}</p>
               </div>
             </div>

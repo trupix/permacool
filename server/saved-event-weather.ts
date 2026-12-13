@@ -1,7 +1,9 @@
+import { Prisma } from '@prisma/client';
 import { db } from '@/lib/db';
 import { resolveWeatherLocation, fetchBestObservation } from './site-weather-service';
 
-export async function attachSavedEventWeather(siteId: string) {
+export async function attachSavedEventWeather(siteId: string, eventIds?: string[]) {
+  if (eventIds?.length === 0) return 0;
   return db.$executeRaw`
     INSERT INTO "EventAmbientWeather" ("eventId", "temperatureF", "observedAt", "station")
     SELECT e.id, w."temperatureF", w."observedAt", w.station
@@ -13,6 +15,10 @@ export async function attachSavedEventWeather(siteId: string) {
       ORDER BY s."observedAt" DESC, s."fetchedAt" ASC LIMIT 1
     ) w
     WHERE e."siteId" = ${siteId}
+      ${eventIds ? Prisma.sql`AND e.id IN (${Prisma.join(eventIds)})` : Prisma.empty}
+      AND e."occurredAt" >= (
+        SELECT MIN(s."observedAt") FROM "SiteWeatherSnapshot" s WHERE s."siteId" = ${siteId}
+      )
       AND NOT EXISTS (SELECT 1 FROM "EventAmbientWeather" a WHERE a."eventId" = e.id)
     ON CONFLICT ("eventId") DO NOTHING
   `;
