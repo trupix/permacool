@@ -26,3 +26,43 @@ export function resolveTelemetryPoint<T extends TelemetryPointIdentity>(
 
   return { point: newestPoint, ambiguous: false };
 }
+
+export type SensorStatus = 'Simulated' | 'Unavailable';
+
+function qualityBit(value: unknown): boolean | undefined {
+  if (value === 1 || value === true || value === '1') return true;
+  if (value === 0 || value === false || value === '0') return false;
+  return undefined;
+}
+
+// Saved points advance independently. A withheld reading can leave an old
+// number behind, so the quality pair must qualify the same sensor and scan.
+export function resolveSensorPoint<T extends TelemetryPointIdentity & { latestValue: unknown }>(
+  points: T[],
+  aliases: string[]
+): { point?: T; ambiguous: boolean; status?: SensorStatus } {
+  const reading = resolveTelemetryPoint(points, aliases);
+  if (reading.ambiguous) return reading;
+  const { point } = reading;
+  const scoped = point ? points.filter((item) => item.deviceId === point.deviceId) : points;
+  const simulation = resolveTelemetryPoint(scoped, aliases.map((key) => 'simulated_' + key));
+  const validity = resolveTelemetryPoint(scoped, aliases.map((key) => 'valid_' + key));
+  if (simulation.ambiguous || validity.ambiguous) return { ambiguous: true };
+  const sim = simulation.point;
+  const valid = validity.point;
+  if (!sim && !valid) return reading; // Legacy sensor without quality flags.
+  if (sim && valid && sim.deviceId !== valid.deviceId) return { ambiguous: true };
+  if (sim && qualityBit(sim.latestValue) === true &&
+      (!valid || Date.parse(sim.latestTimestamp) >= Date.parse(valid.latestTimestamp))) {
+    return { ambiguous: false, status: 'Simulated' };
+  }
+  if (!point || !sim || !valid || qualityBit(sim.latestValue) !== false ||
+      qualityBit(valid.latestValue) !== true ||
+      normalizeTelemetryKey(sim.key) !== 'simulated' + normalizeTelemetryKey(point.key) ||
+      normalizeTelemetryKey(valid.key) !== 'valid' + normalizeTelemetryKey(point.key) ||
+      Date.parse(sim.latestTimestamp) !== Date.parse(point.latestTimestamp) ||
+      Date.parse(valid.latestTimestamp) !== Date.parse(point.latestTimestamp)) {
+    return { ambiguous: false, status: 'Unavailable' };
+  }
+  return reading;
+}
