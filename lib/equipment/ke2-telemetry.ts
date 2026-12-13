@@ -2,7 +2,7 @@ export const KE2_DEVICE_ID = 'epic-golddrop-golddrop-epic-01-4oic';
 export type Ke2Point = { deviceId: string; key: string; latestValue: unknown; latestTimestamp: string };
 export const KE2_METRICS = [
   { key: 'superheat', label: 'Superheat', unit: '°F difference' },
-  { key: 'suction_pressure', label: 'Suction pressure', unit: 'psig' },
+  { key: 'suction_pressure', label: 'Low Pressure', unit: 'psig' },
   { key: 'suction_temperature', label: 'Suction temperature', unit: '°F' },
   { key: 'saturation_temperature', label: 'Saturation temperature', unit: '°F' },
   { key: 'valve_position', label: 'Valve position', unit: '%' }

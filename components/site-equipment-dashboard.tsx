@@ -1356,8 +1356,8 @@ export function SiteEquipmentDashboard({
     const allFresh = (selector: (signals: AssetSignals) => NumericSignal | null) =>
       analyses.every((analysis) => selector(analysis.signals)?.isFresh === true);
     return [
-      { label: 'High-side pressure', available: allFresh((signals) => signals.highPressure), unlocks: 'Head-pressure context' },
-      { label: 'Low-side pressure', available: allFresh((signals) => signals.lowPressure), unlocks: 'Evaporator-side context' },
+      { label: 'High Pressure', available: allFresh((signals) => signals.highPressure), unlocks: 'Head-pressure context' },
+      { label: 'Low Pressure', available: allFresh((signals) => signals.lowPressure), unlocks: 'Evaporator-side context' },
       { label: 'Compressor amps', available: allFresh((signals) => signals.compressorAmps), unlocks: 'Electrical loading' },
       {
         label: siteUsesSharedProcessLoop ? 'Shared pump amps' : 'Pump amps',
@@ -1881,10 +1881,10 @@ export function SiteEquipmentDashboard({
               </p>
               <div className="salinas-dashboard__cadence-signals">
                 <span className={fastSignalAvailability.highPressure ? 'is-ready' : 'is-pending'}>
-                  <Gauge size={13} /> High pressure
+                  <Gauge size={13} /> High Pressure
                 </span>
                 <span className={fastSignalAvailability.lowPressure ? 'is-ready' : 'is-pending'}>
-                  <Gauge size={13} /> Low pressure
+                  <Gauge size={13} /> Low Pressure
                 </span>
                 <span className={fastSignalAvailability.temperature ? 'is-ready' : 'is-pending'}>
                   <Thermometer size={13} /> Process temperature
@@ -2562,8 +2562,8 @@ export function SiteEquipmentDashboard({
                   {!siteUsesSharedProcessLoop ? (
                     <TelemetryDial3D label="Process temperature" status={signals.sensorStatus.temperature} value={temperatureValue} unit="°F" minimum={-50} maximum={100} detail={temperatureIsDemo ? 'Local demo signal' : signalDetail(signals.temperature, 'Display range', telemetry.status === 'error')} accent="cyan" demo={temperatureIsDemo} goal={PROCESS_TEMPERATURE_GOAL} zones={PROCESS_TEMPERATURE_ZONES} scale={PROCESS_TEMPERATURE_SCALE} renderer="glossy-svg" />
                   ) : null}
-                  <TelemetryDial3D label="Discharge pressure" status={signals.sensorStatus.highPressure} value={dischargeValue} unit="PSI" minimum={0} maximum={500} detail={dischargeIsDemo ? 'Local demo signal' : signalDetail(signals.highPressure, 'Discharge range', telemetry.status === 'error')} accent="gold" demo={dischargeIsDemo} zones={DISCHARGE_PRESSURE_ZONES} scale={DISCHARGE_PRESSURE_SCALE} renderer="glossy-svg" />
-                  <TelemetryDial3D label="Suction pressure" status={signals.sensorStatus.lowPressure} value={suctionValue} unit="PSI" minimum={-14.7} maximum={300} detail={suctionIsDemo ? 'Local demo signal' : signalDetail(signals.lowPressure, 'Suction range', telemetry.status === 'error')} accent="violet" demo={suctionIsDemo} zones={SUCTION_PRESSURE_ZONES} scale={SUCTION_PRESSURE_SCALE} renderer="glossy-svg" />
+                  <TelemetryDial3D label="High Pressure" status={signals.sensorStatus.highPressure} value={dischargeValue} unit="PSI" minimum={0} maximum={500} detail={dischargeIsDemo ? 'Local demo signal' : signalDetail(signals.highPressure, 'High pressure range', telemetry.status === 'error')} accent="gold" demo={dischargeIsDemo} zones={DISCHARGE_PRESSURE_ZONES} scale={DISCHARGE_PRESSURE_SCALE} renderer="glossy-svg" />
+                  <TelemetryDial3D label="Low Pressure" status={signals.sensorStatus.lowPressure} value={suctionValue} unit="PSI" minimum={-14.7} maximum={300} detail={suctionIsDemo ? 'Local demo signal' : signalDetail(signals.lowPressure, 'Low pressure range', telemetry.status === 'error')} accent="violet" demo={suctionIsDemo} zones={SUCTION_PRESSURE_ZONES} scale={SUCTION_PRESSURE_SCALE} renderer="glossy-svg" />
                   <TelemetryDial3D label="Compressor current" status={signals.sensorStatus.compressorAmps} value={currentValue} unit="A" minimum={0} maximum={120} detail={currentIsDemo ? 'Local demo signal' : signalDetail(signals.compressorAmps, ampsReference.length ? `Catalog RLA ${ampsReference.join('-')} A` : 'Current range', telemetry.status === 'error')} accent="lime" demo={currentIsDemo} renderer="glossy-svg" />
                   {!siteUsesSharedProcessLoop ? (
                     <TelemetryDial3D label="Pump current" status={signals.sensorStatus.pumpAmps} value={pumpCurrentValue} unit="A" minimum={0} maximum={120} detail={signalDetail(signals.pumpAmps, 'Awaiting sensor', telemetry.status === 'error')} accent="cyan" renderer="glossy-svg" />
