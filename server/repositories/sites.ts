@@ -47,6 +47,16 @@ function filterMockSites(scope: AccessScope) {
   });
 }
 
+// Form selectors need only labels and IDs, not activity computed from sample history.
+export async function getSiteOptions(scope: AccessScope) {
+  if (!shouldUseDatabase()) return filterMockSites(scope).map(({ id, name }) => ({ id, name }));
+  return db.site.findMany({
+    where: siteWhere(scope),
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' }
+  });
+}
+
 export async function getSites(scope: AccessScope): Promise<Site[]> {
   if (!shouldUseDatabase()) return filterMockSites(scope);
 
