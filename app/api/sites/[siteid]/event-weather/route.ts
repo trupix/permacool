@@ -15,7 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sit
   if (!Array.isArray(body?.ids) || body.ids.length > 250 || !body.ids.every((id: unknown) => typeof id === 'string')) return NextResponse.json({}, { status: 400 });
   if (!body.ids.length) return NextResponse.json({ readings: {} });
   try {
-    await attachSavedEventWeather(siteid);
+    await attachSavedEventWeather(siteid, body.ids);
     const rows = await db.$queryRaw<Array<{ eventId: string; temperatureF: number; observedAt: Date; station: string }>>(Prisma.sql`
       SELECT a.* FROM "EventAmbientWeather" a JOIN "EquipmentEvent" e ON e.id = a."eventId"
       WHERE e."siteId" = ${siteid} AND e.id IN (${Prisma.join(body.ids)})`);
