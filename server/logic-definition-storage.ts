@@ -1,6 +1,6 @@
 import { db } from '@/lib/db';
 import { hasDatabaseUrl } from '@/lib/env';
-import { defaultLogicDefinitions } from '@/lib/equipment/logic-catalog';
+import { defaultLogicDefinitions, type LogicDefinitionSeed } from '@/lib/equipment/logic-catalog';
 
 let storageInitialization: Promise<boolean> | undefined;
 
@@ -30,11 +30,17 @@ async function initializeLogicDefinitionStorage() {
       'CREATE INDEX IF NOT EXISTS "LogicDefinition_category_sortOrder_idx" ON "LogicDefinition"("category", "sortOrder")'
     );
 
-    await db.logicDefinition.createMany({
-      data: defaultLogicDefinitions,
-      skipDuplicates: true
-    });
+    // A cold start is not an edit. Preserve both the operator's edits and the
+    // actual modification times of unchanged system definitions.
+    const current = new Map((await db.logicDefinition.findMany()).map(row => [row.slug, row]));
+    const missing = defaultLogicDefinitions.filter(row => !current.has(row.slug));
+    if (missing.length) {
+      await db.logicDefinition.createMany({ data: missing, skipDuplicates: true });
+    }
     for (const definition of defaultLogicDefinitions) {
+      const row = current.get(definition.slug);
+      if (!row || row.updatedBy !== 'System catalog') continue;
+      if ((Object.keys(definition) as (keyof LogicDefinitionSeed)[]).every(key => row[key] === definition[key])) continue;
       const { slug, ...systemDefinition } = definition;
       await db.logicDefinition.updateMany({
         where: {
