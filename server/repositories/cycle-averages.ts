@@ -1,12 +1,22 @@
 import { unstable_cache } from 'next/cache';
 import { db } from '@/lib/db';
+import { cycleSensorSimulation } from '@/lib/equipment/telemetry';
 import { shouldUseDatabase } from './shared';
 
 // Only adjacent, fresh enabled samples establish observed operating time.
 // Missing communication is never silently counted as system-on time.
 const readCycleAverages = unstable_cache(async (siteId: string, _window: number) => {
   if (!shouldUseDatabase()) return [];
-  const points = await db.telemetryPoint.findMany({ where: { device: { siteId }, key: { in: ['ch1_system_on','ch2_system_on','ch3_system_on','ch4_system_on'] } }, select: { deviceId: true, key: true } });
+  const systemKeys = ['ch1_system_on','ch2_system_on','ch3_system_on','ch4_system_on'];
+  const latest = await db.telemetryPoint.findMany({
+    where: { device: { siteId }, OR: [
+      { key: { in: systemKeys } }, { key: { startsWith: 'simulated_' } }, { key: { startsWith: 'valid_' } }
+    ] },
+    select: { deviceId: true, key: true, latestValue: true, latestTimestamp: true }
+  });
+  const points = latest.filter((point) => systemKeys.includes(point.key));
+  const flags = latest.filter((point) => !systemKeys.includes(point.key))
+    .map((point) => ({ ...point, latestTimestamp: point.latestTimestamp.toISOString() }));
   const windows: Array<{ deviceId: string; channel: string; start: Date; end: Date }> = [];
   await Promise.all(points.map(async point => {
     let used = 0, read = 0;
@@ -91,6 +101,7 @@ const readCycleAverages = unstable_cache(async (siteId: string, _window: number)
     }
     const mean = (values: number[]) => values.length ? values.reduce((a,b) => a+b,0)/values.length : null;
     return { id, channel, deviceName: devices.find(d => d.id === deviceId)?.name ?? deviceId,
+      simulated: cycleSensorSimulation(flags, deviceId, channel),
       pressureLow: pressureLow !== null && Number.isFinite(pressureLow) ? pressureLow : null,
       pressureHigh: pressureHigh !== null && Number.isFinite(pressureHigh) ? pressureHigh : null,
       temperatureLow: temperatureLow !== null && Number.isFinite(temperatureLow) ? temperatureLow : null,
@@ -100,7 +111,7 @@ const readCycleAverages = unstable_cache(async (siteId: string, _window: number)
       offLow: off.length ? Math.min(...off) : null, offHigh: off.length ? Math.max(...off) : null,
       betweenLow: between.length ? Math.min(...between) : null, betweenHigh: between.length ? Math.max(...between) : null };
   }));
-}, ['system-on-cycle-averages-v6-temperature'], { revalidate: 1800 });
+}, ['system-on-cycle-averages-v7-quality'], { revalidate: 1800 });
 
 const pending = new Map<string, ReturnType<typeof readCycleAverages>>();
 export function getSiteCycleAverages(siteId: string) {

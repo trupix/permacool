@@ -70,7 +70,7 @@ export function CycleAveragesLive({ siteId, timezone }: { siteId: string; timezo
         <span className="salinas-dashboard__countdown-copy"><strong>{updating ? 'Updating cycle statistics' : 'Next averages update'}</strong><small>{updating ? 'Checking latest history…' : `in ${Math.floor(secondsRemaining / 60)}m ${String(secondsRemaining % 60).padStart(2, '0')}s`}</small></span>
       </span>
     </div>
-    <details className="cycle-summary-details"><summary>How these numbers are calculated</summary><p>Shutdown time and telemetry gaps are excluded. Cycle statistics use completed, uninterrupted cycles only. Pressure boxes show the lowest recorded low-side pressure and highest recorded high-side pressure during the same observed system-on window, including normal temperature cycling. Uses the latest 50,000 system-state samples per unit, within 30 days. All statistics update every 30 minutes while this page is visible; results are cached for 30 minutes. Returning to a hidden tab only checks when the interval is due. Missing pressure history is not displayed as zero.</p></details>
+    <details className="cycle-summary-details"><summary>How these numbers are calculated</summary><p>Shutdown time and telemetry gaps are excluded. Cycle statistics use completed, uninterrupted cycles only. Pressure boxes show the lowest recorded low-side pressure and highest recorded high-side pressure during the same observed system-on window, including normal temperature cycling. Uses the latest 50,000 system-state samples per unit, within 30 days. All statistics update every 30 minutes while this page is visible; results are cached for 30 minutes. Returning to a hidden tab only checks when the interval is due. A sensor flagged as simulated at the summary check shows Simulated instead of its extremes. Missing pressure history is not displayed as zero.</p></details>
     <p role="status">{error ? 'Automatic update delayed — showing the last available results; retrying at the next 30-minute interval.' : checked ? '30-minute updates · Last checked at ' + new Date(checked).toLocaleTimeString('en-US', { timeZone: timezone }) : 'Updates automatically every 30 minutes'}</p>
     {!rows.length && <p>Waiting for recorded system-on history.</p>}
     {rows.map(row => <div key={row.id}>
@@ -95,15 +95,15 @@ export function CycleAveragesLive({ siteId, timezone }: { siteId: string; timezo
       <div className="cycle-summary-section">
         <p className="cycle-summary-label">Pressure · Last 8 system-on hours</p>
         <div className="cycle-summary-boxes" role="group" aria-label="Pressure extremes">
-          <div className="equipment-off-cycle pressure-summary-low"><span><ArrowDown size={15} aria-hidden="true" /> Low-side low</span><strong>{pressure(row.pressureLow)}</strong></div>
-          <div className="equipment-off-cycle pressure-summary-high"><span><ArrowUp size={15} aria-hidden="true" /> High-side high</span><strong>{pressure(row.pressureHigh)}</strong></div>
+          <div className="equipment-off-cycle pressure-summary-low"><span><ArrowDown size={15} aria-hidden="true" /> Low-side low</span><strong>{row.simulated?.lowPressure ? 'Simulated' : pressure(row.pressureLow)}</strong></div>
+          <div className="equipment-off-cycle pressure-summary-high"><span><ArrowUp size={15} aria-hidden="true" /> High-side high</span><strong>{row.simulated?.highPressure ? 'Simulated' : pressure(row.pressureHigh)}</strong></div>
         </div>
       </div>
       <div className="cycle-summary-section">
         <p className="cycle-summary-label">Temperature · Last 8 system-on hours</p>
         <div className="cycle-summary-boxes" role="group" aria-label="Temperature extremes" title="Lowest and highest recorded Fahrenheit process temperatures during observed system-on time. No conversion or offset is applied.">
-          <div className="equipment-off-cycle pressure-summary-low"><span><ArrowDown size={15} aria-hidden="true" /> Temp low</span><strong>{temperature(row.temperatureLow)}</strong></div>
-          <div className="equipment-off-cycle pressure-summary-high"><span><ArrowUp size={15} aria-hidden="true" /> Temp high</span><strong>{temperature(row.temperatureHigh)}</strong></div>
+          <div className="equipment-off-cycle pressure-summary-low"><span><ArrowDown size={15} aria-hidden="true" /> Temp low</span><strong>{row.simulated?.temperature ? 'Simulated' : temperature(row.temperatureLow)}</strong></div>
+          <div className="equipment-off-cycle pressure-summary-high"><span><ArrowUp size={15} aria-hidden="true" /> Temp high</span><strong>{row.simulated?.temperature ? 'Simulated' : temperature(row.temperatureHigh)}</strong></div>
         </div>
       </div>
       </div>

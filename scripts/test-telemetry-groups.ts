@@ -6,7 +6,7 @@ const path = require('node:path');
 const { isFastTelemetryKey, mergeTelemetryPoints } = require(
   path.join(__dirname, '..', 'lib', 'telemetry-groups.ts')
 );
-const { resolveSensorPoint } = require(path.join(__dirname, '..', 'lib', 'equipment', 'telemetry.ts'));
+const { resolveSensorPoint, cycleSensorSimulation } = require(path.join(__dirname, '..', 'lib', 'equipment', 'telemetry.ts'));
 
 for (const key of [
   'ch1_high_pressure',
@@ -115,6 +115,20 @@ for (const ch of ['ch1', 'ch2']) {
     assert.equal(read(mergeTelemetryPoints(restored, masked)).point.latestValue, 0);
   }
 }
+
+const flags = [
+  sample('simulated_ch2_low_pressure', 1, 2),
+  sample('valid_ch2_low_pressure', 0, 2),
+  sample('simulated_ch1_temperature_c', 1, 2),
+  sample('simulated_ch2_high_pressure', 1, 2, 'epic-02')
+];
+assert.deepEqual(cycleSensorSimulation(flags, 'epic-01', 'CH2'),
+  { lowPressure: true, highPressure: false, temperature: false });
+assert.deepEqual(cycleSensorSimulation(flags, 'epic-01', 'CH1'),
+  { lowPressure: false, highPressure: false, temperature: true });
+assert.deepEqual(cycleSensorSimulation(flags, 'epic-02', 'CH2'),
+  { lowPressure: false, highPressure: true, temperature: false });
+assert.equal(cycleSensorSimulation([...flags, sample('valid_ch2_low_pressure', 0, 3)], 'epic-01', 'CH2').lowPressure, false);
 
 console.log('Telemetry group and sensor quality tests passed.');
 }
