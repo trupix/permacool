@@ -423,7 +423,7 @@ export function ProvisioningWorkspace({
                           </header>
                           <div className="provisioning-device-record" aria-label="Saved PLC record">
                             <div><span>Facility</span><strong>{site.name}</strong></div>
-                            <div><span>Connection status</span><strong>{device.status}</strong></div>
+                            <div><span>Telemetry status</span><strong>{device.status}</strong></div>
                             <div><span>PLC model</span><strong>{device.plcModel}</strong></div>
                             <div><span>Protocol</span><strong>{device.protocol}</strong></div>
                             <div><span>VPN identity</span><code>{device.vpnIdentity || 'Not assigned'}</code></div>

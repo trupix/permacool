@@ -2,6 +2,7 @@ import { db } from '@/lib/db';
 import { deviceWhere, siteWhere } from '@/lib/access';
 import { devices as fallbackDevices, sites as fallbackSites } from '@/lib/mock-data';
 import { scopeProvisioningFallback } from '@/lib/provisioning-scope';
+import { telemetryReceiptStatus } from '@/lib/site-activity';
 import {
   canIssueVpnProfile,
   canManageSiteEquipment,
@@ -26,7 +27,7 @@ export type ProvisioningDevice = {
   protocol: string;
   serialNumber: string | null;
   firmwareVersion: string | null;
-  status: 'online' | 'offline' | 'degraded';
+  status: 'online' | 'offline' | 'degraded' | 'Never reported';
   vpnIdentity: string | null;
   tunnelIp: string | null;
   localIpAddress: string | null;
@@ -125,7 +126,7 @@ export async function getProvisioningSnapshot(user: AppUser): Promise<Provisioni
         protocol: device.protocol,
         serialNumber: device.serialNumber,
         firmwareVersion: device.firmwareVersion,
-        status: device.status,
+        status: device.lastSeenAt ? telemetryReceiptStatus(device.lastSeenAt) : 'Never reported',
         vpnIdentity: device.vpnEnrollment?.identity ?? null,
         tunnelIp: device.vpnEnrollment?.tunnelIp ?? null,
         localIpAddress: device.vpnEnrollment?.localIpAddress ?? null,

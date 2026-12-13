@@ -11,12 +11,24 @@ export async function getSavedSiteDisplay(scope: AccessScope) {
   const capturedAt = snapshots.length ? Math.min(...snapshots.map(s => s.capturedAt!.getTime())) : null;
   return { capturedAt, sites: rows.map(site => {
     const saved = site.devices.flatMap(d => d.displaySnapshot ? [d.displaySnapshot] : []);
-    const at = saved.find(s => s.capturedAt)?.capturedAt ?? new Date();
+    // A ten-minute snapshot describes activity at capture. Do not present an
+    // expired snapshot or an offline device's last positive signal as running.
+    const now = Date.now();
+    const running = site.devices.flatMap(d => {
+      const s = d.displaySnapshot;
+      if (!s?.capturedAt || telemetryReceiptStatus(d.lastSeenAt, now) !== 'online') return [];
+      const at = s.capturedAt.getTime();
+      if (at > now || now - at > 20 * 60_000) return [];
+      return telemetryReceiptStatus(s.runningSignalAt, at) === 'online' ? [s] : [];
+    });
+    const latestRun = latestOperatingTimestamp(running.map(s => s.runningSignalAt));
+    const checkedAt = running.find(s => s.runningSignalAt?.toISOString() === latestRun)?.capturedAt;
     const lastActiveAt = latestSiteActivity(site.devices.map(d => d.lastSeenAt));
     return { ...site, deviceIds: site.devices.map(d => d.id), lastActiveAt,
-      gatewayStatus: site.devices.some(d => telemetryReceiptStatus(d.lastSeenAt) === 'online') ? 'online' as const : 'offline' as const,
-      operatingActivity: deriveSiteOperatingActivity({ now: at,
-        freshRunningSignalAt: latestOperatingTimestamp(saved.map(s => s.runningSignalAt)),
-        lastRanAt: latestOperatingTimestamp(saved.map(s => s.lastRanAt)) }) };
+      gatewayStatus: site.devices.some(d => telemetryReceiptStatus(d.lastSeenAt, now) === 'online') ? 'online' as const : 'offline' as const,
+      operatingActivity: deriveSiteOperatingActivity({
+        now: checkedAt ?? new Date(now),
+        freshRunningSignalAt: latestRun,
+        lastRanAt: latestOperatingTimestamp(saved.flatMap(s => [s.lastRanAt, s.runningSignalAt])) }) };
   }) };
 }
