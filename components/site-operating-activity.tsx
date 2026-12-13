@@ -11,7 +11,7 @@ const icons = {
 
 export function SiteOperatingActivityIcon({ activity }: { activity: SiteOperatingActivity }) {
   const Icon = icons[activity.state];
-  const label = SITE_OPERATING_ACTIVITY_LABELS[activity.state];
+  const label = activity.state === 'running_now' ? 'Running at last check' : SITE_OPERATING_ACTIVITY_LABELS[activity.state];
   return (
     <span
       className={`site-operating-activity site-operating-${activity.state}`}

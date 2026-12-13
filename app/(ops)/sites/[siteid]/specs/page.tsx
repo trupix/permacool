@@ -5,6 +5,7 @@ import { LocationEquipmentWorkspace } from '@/components/location-equipment-work
 import { SiteEquipmentDashboard } from '@/components/site-equipment-dashboard';
 import { SiteSectionNav } from '@/components/site-section-nav';
 import { requireUser } from '@/lib/auth';
+import { telemetryReceiptStatus } from '@/lib/site-activity';
 import { groovManageUrlForDevices, nodeRedUrlForDevices } from '@/lib/controller-links';
 import { canManageSiteEquipment } from '@/lib/workspace-access';
 import { getEquipmentCatalogRecord, getSiteEquipmentRecord } from '@/lib/equipment/data';
@@ -96,7 +97,7 @@ export default async function LocationSpecsPage({ params }: { params: Promise<{ 
           }}
           controller={{
             name: siteDevices[0]?.name ?? 'No PLC registered',
-            status: siteDevices[0]?.status ?? 'offline',
+            status: telemetryReceiptStatus(siteDevices[0]?.lastSeenAt),
             vpnIdentity: siteDevices[0]?.vpnIdentity ?? 'Not assigned',
             tunnelIp: siteDevices[0]?.vpnTunnelIp ?? 'Not assigned'
           }}

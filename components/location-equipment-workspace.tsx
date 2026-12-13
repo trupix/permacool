@@ -542,7 +542,7 @@ export function LocationEquipmentWorkspace({
           </div>
           <div className={`location-equipment-controller is-${controller.status}`}>
             <Cpu size={18} />
-            <span><small>Controller</small><strong>{controller.status}</strong></span>
+            <span><small>Telemetry</small><strong>{controller.status}</strong></span>
           </div>
         </section>
 
@@ -614,7 +614,7 @@ export function LocationEquipmentWorkspace({
               <div><dt>Controller</dt><dd>{controller.name}</dd></div>
               <div><dt>Identity</dt><dd>{controller.vpnIdentity}</dd></div>
               <div><dt>Reserved address</dt><dd>{controller.tunnelIp}</dd></div>
-              <div><dt>Current state</dt><dd>{controller.status}</dd></div>
+              <div><dt>Telemetry status</dt><dd>{controller.status}</dd></div>
             </dl>
           </article>
           <article className="panel">
