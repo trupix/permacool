@@ -4,14 +4,14 @@ import { requireUser } from '@/lib/auth';
 import { isStaffScope } from '@/lib/access';
 import { getOrganizations } from '@/server/repositories/organizations';
 import { getDevices } from '@/server/repositories/devices';
-import { getSites } from '@/server/repositories/sites';
+import { getSiteOptions } from '@/server/repositories/sites';
 import { getSupportTickets } from '@/server/repositories/portal';
 import { createSupportTicket, updateSupportTicketStatus } from './actions';
 
 export default async function SupportPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
   const user = await requireUser();
   const [organizations, sites, devices, tickets, params] = await Promise.all([
-    getOrganizations(user), getSites(user), getDevices(user), getSupportTickets(user), searchParams
+    getOrganizations(user), getSiteOptions(user), getDevices(user), getSupportTickets(user), searchParams
   ]);
 
   return <main className="page-stack">

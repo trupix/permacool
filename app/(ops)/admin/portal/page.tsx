@@ -1,13 +1,13 @@
 import { SectionCard } from '@/components/section-card';
 import { requireStaff } from '@/lib/auth';
 import { getOrganizations } from '@/server/repositories/organizations';
-import { getSites } from '@/server/repositories/sites';
+import { getSiteOptions } from '@/server/repositories/sites';
 import { getDevices } from '@/server/repositories/devices';
 import { publishDocument, saveInvoiceReference } from './actions';
 
 export default async function PortalAdminPage() {
   const admin = await requireStaff(['staff_admin']);
-  const [organizations, sites, devices] = await Promise.all([getOrganizations(admin), getSites(admin), getDevices(admin)]);
+  const [organizations, sites, devices] = await Promise.all([getOrganizations(admin), getSiteOptions(admin), getDevices(admin)]);
   return <main className="page-stack">
     <header><p className="eyebrow">Admin</p><h1>Customer portal content</h1><p className="page-copy">Publish customer documents and map FreshBooks invoice references.</p></header>
     <div className="content-grid">
