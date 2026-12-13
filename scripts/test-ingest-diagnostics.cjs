@@ -51,12 +51,36 @@ async function until(fn,desc) {for(let i=0;i<90;i++){if(await fn())return;await 
   const invalid=logs.find(l=>l.phase==='validation');
   assert.equal(invalid.failedPointIndex,0);assert.equal(invalid.failedPointKey,'fixture_temperature');
   assert.equal(logs.length,6);assert.equal(fail.siteId,siteId);assert.equal(fail.deviceId,deviceId);assert.equal(fail.capturedAt,payload(3).capturedAt);
-  assert.deepEqual(fail.readingKeys,['fixture_temperature']);assert.equal(fail.phase,'device_lookup');assert(fail.waitMs>=900);assert.equal(fail.heldMaxMs,0);
+  assert.deepEqual(fail.readingKeys,['fixture_temperature']);assert.equal(fail.phase,'device_lookup_retry');assert(fail.waitMs>=1800);assert.equal(fail.heldMaxMs,0);
+  assert.deepEqual(fail.db.map(s=>[s.phase,s.code]),[['device_lookup','P2024'],['device_lookup_retry','P2024']]);
   assert.equal(fail.batchId,saved.batchId);assert.notEqual(fail.attemptId,saved.attemptId);
   assert(writer.heldMinMs>=900 && writer.heldMaxMs>=writer.heldMinMs);assert(saved.waitMs!==null && saved.heldMaxMs!==null);
   assert(!JSON.stringify(logs).includes(token));assert(!JSON.stringify(logs).includes('31.234567'));
   console.log('PASS: 401/400/404, persisted upload, actual pool timeout, concurrent attribution, retry and stored count.');
   console.log(JSON.stringify({failedWaitMs:fail.waitMs,failedHeldMaxMs:fail.heldMaxMs,writerHeldMinMs:writer.heldMinMs,writerHeldMaxMs:writer.heldMaxMs}));
+  // Hold the only test connection just past the first checkout timeout. A
+  // single incoming request should recover, retaining its original identity.
+  const recoveryLock=deferred(), unblock=deferred();
+  const block=blocker.$transaction(async tx=>{
+    const [r]=await tx.$queryRaw`SELECT pg_backend_pid() AS pid FROM "Site" WHERE id=${siteId} FOR UPDATE`;
+    recoveryLock.resolve(r.pid); await unblock.promise;
+  },{timeout:15000});
+  const lockPid=await recoveryLock.promise;
+  const otherWriter=post(payload(4));
+  try {
+    await until(async()=>{const [r]=await db.$queryRaw`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE ${lockPid}::int = ANY(pg_blocking_pids(pid))) AS blocked`;return r.blocked},'short pool interruption');
+    const request=post(payload(5));
+    await delay(1200); unblock.resolve();
+    assert.equal((await request).status,200);
+    assert.equal((await otherWriter).status,200);
+  } finally {unblock.resolve(); await block;}
+  const recovered=()=>records().filter(l=>l.capturedAt===payload(5).capturedAt);
+  await until(()=>recovered().length,'recovered upload log');
+  assert.equal(recovered().length,1);
+  assert.equal(recovered()[0].outcome,'saved');
+  assert.deepEqual(recovered()[0].db.slice(0,2).map(s=>[s.phase,s.code]),[['device_lookup','P2024'],['device_lookup_retry',undefined]]);
+  assert.equal(await db.telemetrySample.count({where:{deviceId,capturedAt:new Date(payload(5).capturedAt)}}),1);
+  console.log('PASS: automatic retry after a transient lookup timeout saved one sample for one request.');
   await require('./verify-batch-latest.cjs')({db, blocker, deviceId, payload, post, until, deferred});
   await require('./verify-pressure-alert-order.cjs')({db, deviceId, siteId, payload, post});
   await require('./verify-history-retries.cjs')({db, deviceId, siteId, payload, post, records, until});

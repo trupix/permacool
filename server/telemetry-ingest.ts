@@ -9,6 +9,7 @@ import { attachSavedEventWeather } from '@/server/saved-event-weather';
 import { isEquipmentRunKey } from '@/lib/site-operating-activity';
 import { recordObservedRun } from '@/server/site-display-snapshots';
 import { timeDbStep, type DbStep } from '@/server/ingest-db-timing';
+import { initialLookup } from '@/server/initial-lookup';
 import { normalizeTelemetryUnit, saveHistory, type identifyTelemetryBatch } from '@/server/telemetry-history';
 import { deliverPendingEvents } from '@/server/timeline-outbox';
 
@@ -87,10 +88,10 @@ export async function persistTelemetryPayload(payload: TelemetryIngestPayload, s
 
   const capturedAt = new Date(payload.capturedAt);
 
-  const device = await timeDbStep(steps, 'device_lookup', () => db.device.findUnique({
+  const device = await initialLookup(phase => timeDbStep(steps, phase, () => db.device.findUnique({
     where: { id: payload.deviceId },
     select: { id: true, siteId: true, site: { select: { name: true } } }
-  }));
+  })));
 
   if (!device || device.siteId !== payload.siteId) {
     return { persisted: false, pointCount: 0, reason: 'unknown-device' } as const;
