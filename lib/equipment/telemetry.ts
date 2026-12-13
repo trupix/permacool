@@ -66,3 +66,20 @@ export function resolveSensorPoint<T extends TelemetryPointIdentity & { latestVa
   }
   return reading;
 }
+
+// The 8-hour boxes are snapshots, not live meters. Mask only the simulated
+// sensor's extremes, leaving the stored samples and cycle calculations alone.
+export function cycleSensorSimulation(
+  flags: Array<TelemetryPointIdentity & { latestValue: unknown }>,
+  deviceId: string,
+  channel: string
+) {
+  const own = flags.filter((point) => point.deviceId === deviceId);
+  const simulated = (...names: string[]) =>
+    resolveSensorPoint(own, names.map((name) => channel + '_' + name)).status === 'Simulated';
+  return {
+    lowPressure: simulated('low_pressure', 'low_pressure_psi', 'lowside_pressure', 'ai_low_pressure'),
+    highPressure: simulated('high_pressure', 'high_pressure_psi', 'highside_pressure', 'ai_high_pressure'),
+    temperature: simulated('temperature', 'temperature_c', 'temperature_f', 'ai_temperature')
+  };
+}
