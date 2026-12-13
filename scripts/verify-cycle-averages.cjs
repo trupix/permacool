@@ -49,5 +49,30 @@ new Function('require','exports',source)(n=>n==='next/cache'?{unstable_cache:f=>
   const [gap] = await exportsObject.getSiteCycleAverages('test');
   assert.equal(gap.offCount,1);
   assert.equal(gap.betweenCount,1);
+  // A single uninterrupted run spans page boundaries. Older data beyond
+  // the ceiling must not affect this half-hour summary.
+  const pageSizes = [];
+  let total = 0;
+  db.telemetrySample.findMany = async ({where,take}) => {
+    if(total) assert.equal(+where.capturedAt.lt,end-(total-1)*15000);
+    pageSizes.push(take);
+    return Array.from({length:take},()=> {
+      const i=total++;
+      return {capturedAt:new Date(end-i*15000),value:i>=2498 && i<=7502 || i>=50000 ? 1 : 0};
+    });
+  };
+  const [first,second] = await Promise.all([exportsObject.getSiteCycleAverages('test'),exportsObject.getSiteCycleAverages('test')]);
+  assert.deepEqual(first,second);
+  assert.equal(first[0].hours,8);
+  assert.deepEqual(pageSizes,[2500,5000]);
+  assert.equal(first[0].asOf,new Date(end-2498*15000).toISOString());
+  total=0;
+  const history=db.telemetrySample.findMany;
+  db.telemetrySample.findMany=async input=>(await history(input)).map((s,i)=>({...s,value:i<2?1:0}));
+  const [longIdle]=await exportsObject.getSiteCycleAverages('test');
+  assert.equal(total,50000);
+  assert.equal(pageSizes.length-2,11);
+  assert.equal(longIdle.hours,11*15/3600);
+  console.log('Verified: concurrent loads share a read; page-spanning intervals and 50,000 sample cutoff.');
   console.log('Verified: eight enabled hours across shutdown; completed cycles; fault barrier; communication gap.');
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -14,10 +14,13 @@ const readCycleAverages = unstable_cache(async (siteId: string, _window: number)
     let newer: { capturedAt: Date; value: number } | undefined;
     const own: typeof windows = [];
     while (used < 28800000 && read < 50000) {
+      // Most active units finish on the first read. For long off periods,
+      // use a slightly larger bounded page without widening the history.
+      const take = Math.min(read === 0 ? 2500 : 5000, 50000 - read);
       const samples = await db.telemetrySample.findMany({
         where: { deviceId: point.deviceId, key: point.key, capturedAt: {
           gte: new Date(Date.now()-30*86400000), ...(cursor ? { lt: cursor } : {})
-        } }, orderBy: { capturedAt: 'desc' }, take: 2500, select: { capturedAt: true, value: true }
+        } }, orderBy: { capturedAt: 'desc' }, take, select: { capturedAt: true, value: true }
       });
       if (!samples.length) break;
       read += samples.length;
@@ -37,7 +40,7 @@ const readCycleAverages = unstable_cache(async (siteId: string, _window: number)
         if (used >= 28800000) break;
       }
       cursor = samples[samples.length-1].capturedAt;
-      if (samples.length < 2500) break;
+      if (samples.length < take) break;
     }
     windows.push(...own.reverse());
   }));
@@ -99,9 +102,16 @@ const readCycleAverages = unstable_cache(async (siteId: string, _window: number)
   }));
 }, ['system-on-cycle-averages-v6-temperature'], { revalidate: 1800 });
 
+const pending = new Map<string, ReturnType<typeof readCycleAverages>>();
 export function getSiteCycleAverages(siteId: string) {
   // Match the visible timer's fixed half-hour boundaries even after an idle day.
-  return readCycleAverages(siteId, Math.floor(Date.now() / 1_800_000));
+  const window = Math.floor(Date.now() / 1_800_000);
+  const key = window + ':' + siteId;
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const result = readCycleAverages(siteId, window).finally(() => pending.delete(key));
+  pending.set(key, result);
+  return result;
 }
 
 export type CycleAverageRows = Awaited<ReturnType<typeof getSiteCycleAverages>>;

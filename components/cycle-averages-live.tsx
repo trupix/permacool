@@ -20,9 +20,9 @@ function temperature(value: number | null | undefined) {
   return value == null || !Number.isFinite(value) ? 'No temperature history' : `${value.toFixed(1)} °F`;
 }
 
-export function CycleAveragesLive({ siteId, timezone, initialRows, initialError = false }: { siteId: string; timezone: string; initialRows: CycleAverageRows; initialError?: boolean }) {
-  const [rows, setRows] = useState(initialRows);
-  const [error, setError] = useState(initialError);
+export function CycleAveragesLive({ siteId, timezone }: { siteId: string; timezone: string }) {
+  const [rows, setRows] = useState<CycleAverageRows | null>(null);
+  const [error, setError] = useState(false);
   const [checked, setChecked] = useState<string | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState(1800);
   const [updating, setUpdating] = useState(false);
@@ -31,10 +31,10 @@ export function CycleAveragesLive({ siteId, timezone, initialRows, initialError 
     const refreshMs = 30 * 60 * 1000;
     // Fixed half-hour boundaries survive reloads, navigation, and browser tabs.
     // The schedule is independent of when this component was mounted.
-    let lastAttempt = initialError ? 0 : Math.floor(Date.now() / refreshMs) * refreshMs;
+    let lastAttempt = 0;
     const controller = new AbortController();
     async function update() {
-      if (stopped || busy || document.visibilityState === 'hidden') return;
+      if (stopped || busy || (lastAttempt && document.visibilityState === 'hidden')) return;
       if (Date.now() - lastAttempt < refreshMs) return;
       lastAttempt = Math.floor(Date.now() / refreshMs) * refreshMs;
       busy = true;
@@ -49,16 +49,19 @@ export function CycleAveragesLive({ siteId, timezone, initialRows, initialError 
       finally { busy = false; if (!stopped) setUpdating(false); }
     }
     function tick() {
-      if (document.visibilityState === 'hidden') return;
-      setSecondsRemaining(Math.max(0, Math.ceil((lastAttempt + refreshMs - Date.now()) / 1000)));
+      if (document.visibilityState === 'hidden' && lastAttempt) return;
       void update();
+      setSecondsRemaining(Math.max(0, Math.ceil((lastAttempt + refreshMs - Date.now()) / 1000)));
     }
     const interval = setInterval(tick, 1000);
     const visible = () => { if (document.visibilityState === 'visible') tick(); };
     document.addEventListener('visibilitychange', visible);
     tick();
     return () => { stopped = true; controller.abort(); clearInterval(interval); document.removeEventListener('visibilitychange', visible); };
-  }, [siteId, initialError]);
+  }, [siteId]);
+  if (!rows) return <p role="status">{error
+    ? 'Cycle statistics temporarily unavailable. Reload to retry or wait for the next half-hour update.'
+    : 'Loading cycle averages…'}</p>;
   return <section aria-label="Cycle averages">
     <div className="cycle-summary-heading">
       <h3>Cycle averages · Last 8 system-on hours</h3>
