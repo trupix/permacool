@@ -2,6 +2,7 @@
 
 import type { CSSProperties, ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
+import { allowsCurrentReading, numericCommand, readingQualityLabel } from '@/lib/telemetry-quality';
 import { useVpnSessionStatus } from './use-vpn-session-status';
 import { Ke2DashboardSection } from './ke2-dashboard-section';
 import {
@@ -67,6 +68,10 @@ import type {
 } from '@/lib/equipment/types';
 
 type TelemetryPoint = {
+  quality?: string;
+  qualityObservedAt?: string | null;
+  qualitySequence?: number;
+  qualitySession?: string;
   id: string;
   deviceId: string;
   deviceName?: string;
@@ -390,6 +395,7 @@ function signalIsFresh(
   referenceTimestamp: string | null,
   maximumAgeMs = SIGNAL_STALE_MS
 ): boolean {
+  if (!allowsCurrentReading(point)) return false;
   const capturedAt = Date.parse(point.latestTimestamp);
   const referenceTime = referenceTimestamp ? Date.parse(referenceTimestamp) : Date.now();
 
@@ -401,7 +407,7 @@ function signalIsFresh(
 }
 
 function pointNumber(point: TelemetryPoint | undefined, referenceTimestamp: string | null): NumericSignal | null {
-  if (!point) return null;
+  if (!point || !allowsCurrentReading(point)) return null;
 
   const value =
     typeof point.latestValue === 'number'
@@ -416,12 +422,15 @@ function pointNumber(point: TelemetryPoint | undefined, referenceTimestamp: stri
 }
 
 function pointBoolean(point: TelemetryPoint | undefined, referenceTimestamp: string | null): BooleanSignal | null {
-  if (!point) return null;
+  if (!point || !allowsCurrentReading(point)) return null;
   const value = point.latestValue;
   const isFresh = signalIsFresh(point, referenceTimestamp);
 
   if (typeof value === 'boolean') return { value, point, isFresh };
-  if (typeof value === 'number') return { value: value !== 0, point, isFresh };
+  if (typeof value === 'number') {
+    const command = point.quality === undefined ? value !== 0 : numericCommand(value);
+    return command === null ? null : { value: command, point, isFresh };
+  }
   if (typeof value === 'string') {
     const normalized = value.trim().toLowerCase();
     if (['true', '1', 'on', 'running'].includes(normalized)) return { value: true, point, isFresh };
@@ -940,7 +949,7 @@ export function SiteEquipmentDashboard({
   const [dialDemoTick, setDialDemoTick] = useState(0);
   const [weather, setWeather] = useState<WeatherState>({ status: 'loading', data: null, error: null });
   const liveTelemetryActive = facilityLiveUntil > Date.now();
-  const localDialDemoEnabled = process.env.NODE_ENV === 'development';
+  const localDialDemoEnabled = process.env.NODE_ENV === 'development' && siteId !== 'site-golddrop';
 
   // Seed immediately on hydration, before waiting for any browser telemetry request.
   // This also keeps locale-dependent timestamp text consistent during hydration.
@@ -995,6 +1004,7 @@ export function SiteEquipmentDashboard({
         setTelemetry((current) => ({
           ...current,
           status: 'error',
+          points: current.points.map(point => point.quality === undefined ? point : { ...point, quality: 'unknown' }),
           fetchedAt,
           error: error instanceof Error ? error.message : 'Telemetry unavailable.'
         }));
@@ -1576,6 +1586,14 @@ export function SiteEquipmentDashboard({
 
   return (
     <div className="salinas-dashboard">
+      {telemetry.points.some(point => !allowsCurrentReading(point)) ? (
+        <section className="panel" aria-label="Reading quality" role="status">
+          <strong>Current readings unavailable</strong>
+          <ul>{telemetry.points.filter(point => !allowsCurrentReading(point)).map(point => (
+            <li key={point.id}>{point.label || point.key} · {readingQualityLabel(point)}</li>
+          ))}</ul>
+        </section>
+      ) : null}
       {hasConnectionHealthNav(siteId) && (view === 'overview' || view === 'connectivity') ? <ConnectionHealthAnnouncer siteId={siteId} stages={controllerConnectionPath.stages} /> : null}
       {view === 'overview' ? (
         <>

@@ -2,6 +2,9 @@ export type TelemetryPointIdentity = {
   deviceId: string;
   key: string;
   latestTimestamp: string;
+  quality?: string;
+  qualitySequence?: number;
+  qualitySession?: string;
 };
 
 const FAST_TELEMETRY_KEY_PATTERN =
@@ -30,6 +33,15 @@ export function mergeTelemetryPoints<T extends TelemetryPointIdentity>(
   for (const point of incoming) {
     const identity = `${point.deviceId}:${normalizeTelemetryKey(point.key)}`;
     const existing = merged.get(identity);
+    // A source clock correction can move the numeric timestamp backward.
+    // Keep newer observations and fail closed if a quality lookup was lost.
+    if (point.quality !== undefined) {
+      if (existing?.qualitySession && point.qualitySession === existing.qualitySession &&
+          point.qualitySequence !== undefined && existing.qualitySequence !== undefined &&
+          point.qualitySequence < existing.qualitySequence) continue;
+      merged.set(identity, point);
+      continue;
+    }
     const existingTimestamp = existing ? Date.parse(existing.latestTimestamp) : Number.NaN;
     const incomingTimestamp = Date.parse(point.latestTimestamp);
 

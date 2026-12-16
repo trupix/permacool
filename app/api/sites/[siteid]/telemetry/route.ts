@@ -7,6 +7,8 @@ import { isFastTelemetryKey } from "@/lib/telemetry-groups";
 import { getDeviceTelemetry, getDevicesBySite } from "@/server/repositories/devices";
 import { getSite } from "@/server/repositories/sites";
 
+import { attachTelemetryQuality } from '@/server/telemetry-quality';
+
 export const dynamic = "force-dynamic";
 
 export async function GET(
@@ -128,7 +130,7 @@ export async function GET(
 
   return NextResponse.json(
     {
-      points: responsePoints,
+      points: await attachTelemetryQuality(siteid, responsePoints),
       source: hasDatabaseUrl() ? "database" : "mock-fallback",
       scope,
       fetchedAt: new Date().toISOString()

@@ -4,7 +4,7 @@
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "next dev",
-    "build": "prisma generate && node scripts/setup-plc-library.cjs && node scripts/setup-timeline-outbox.cjs && node scripts/setup-cycle-weather.cjs && next build",
+    "build": "prisma generate && node scripts/setup-plc-library.cjs && node scripts/setup-timeline-outbox.cjs && node scripts/setup-cycle-weather.cjs && node scripts/setup-golddrop-queue.cjs && next build",
     "weather:test": "node --experimental-strip-types --test scripts/test-cycle-weather.ts scripts/test-site-weather-freshness.mjs",
     "start": "next start",
     "telemetry:test": "node scripts/send-test-telemetry.js",
