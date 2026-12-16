@@ -1,5 +1,5 @@
 export const KE2_DEVICE_ID = 'epic-golddrop-golddrop-epic-01-4oic';
-export type Ke2Point = { deviceId: string; key: string; latestValue: unknown; latestTimestamp: string };
+export type Ke2Point = { deviceId: string; key: string; latestValue: unknown; latestTimestamp: string; quality?: string; freshnessMode?: string };
 export const KE2_METRICS = [
   { key: 'superheat', label: 'Superheat', unit: '°F difference' },
   { key: 'suction_pressure', label: 'Low Pressure', unit: 'psig' },
@@ -17,13 +17,15 @@ export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = 
   const observation = find('observed_at_ms');
   const observedAt = typeof observation?.latestValue === 'number' ? observation.latestValue : NaN;
   const age = now - observedAt;
-  const fresh = !fetchFailed && Number.isFinite(observedAt) && age >= -5000 && age <= 45000 &&
+  const usable = (p: Ke2Point) => p.quality === undefined || p.quality === "good";
+  const resting = observation?.quality === "good" && observation.freshnessMode === "off";
+  const fresh = !!observation && usable(observation) && !fetchFailed && Number.isFinite(observedAt) && age >= -5000 && (resting ? age < 215000 : age <= 45000) &&
     Date.parse(observation!.latestTimestamp) === observedAt;
   // Every value/quality flag must belong to the same observation batch. Omitted
   // measurements remain in the database and must never become current again.
   const value = (key: string) => {
     const p = find(key);
-    return fresh && p && Date.parse(p.latestTimestamp) === observedAt &&
+    return fresh && p && usable(p) && Date.parse(p.latestTimestamp) === observedAt &&
       typeof p.latestValue === 'number' && Number.isFinite(p.latestValue) ? p.latestValue : null;
   };
   const connected = value('communication_connected') === 1;
