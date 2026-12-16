@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { CircleAlert, Clock3, Gauge, Power, Thermometer, Zap } from 'lucide-react';
+import { CircleAlert, Clock3, Droplets, Gauge, Power, Thermometer, Zap } from 'lucide-react';
 import { displayTelemetryText, displayTelemetryUnit } from '@/lib/telemetry-units';
 import type { EquipmentEvent } from '@/types/domain';
 
@@ -44,6 +44,49 @@ function formatCycleDuration(seconds: number) {
   return `${hours ? `${hours}h ` : ''}${minutes}m ${total % 60}s`;
 }
 
+type EventWeatherReading = {
+  temperatureF: number;
+  humidityPercent: number | null;
+  dewpointF: number | null;
+  wetBulbF: number | null;
+  station: string;
+  observedAt: string;
+  source: 'nws_observation' | 'noaa_metar' | null;
+  humidityDerived: boolean | null;
+  dewpointDerived: boolean | null;
+};
+
+function EventWeather({ reading, loading, cycle, timezone }: {
+  reading: EventWeatherReading | null | undefined;
+  loading: boolean;
+  cycle: boolean;
+  timezone: string;
+}) {
+  const source = reading?.source === 'noaa_metar' ? 'NOAA METAR' : reading?.source === 'nws_observation' ? 'NWS' : '';
+  const details = reading
+    ? [source, reading.station, formatEventTime(reading.observedAt, timezone), 'Observed at or before the event, up to 90 minutes earlier'].filter(Boolean).join(' · ')
+    : 'No matching historical outdoor weather observation available. Current weather is never substituted.';
+  const value = (n: number | null | undefined, unit: string) =>
+    n != null && Number.isFinite(n) ? formatValue(n, unit) : 'unavailable';
+
+  return (
+    <>
+      <span title={loading ? undefined : details}>
+        <Thermometer size={13} aria-hidden="true" />
+        {cycle ? 'Outdoor dry bulb' : 'Outdoor'} {loading ? 'Loading…' : value(reading?.temperatureF, '°F')}
+        {!loading && <span className="sr-only">{details}</span>}
+      </span>
+      {cycle && !loading && reading && (
+        <>
+          <span title={details}><Droplets size={13} aria-hidden="true" /> Relative humidity {value(reading.humidityPercent, '%')}{reading.humidityDerived && ' (calculated)'}</span>
+          <span title={details}>Dew point {value(reading.dewpointF, '°F')}{reading.dewpointDerived && ' (calculated)'}</span>
+          <span title={details}>Estimated wet bulb {value(reading.wetBulbF, '°F')}</span>
+        </>
+      )}
+    </>
+  );
+}
+
 export function EquipmentEventList({
   events,
   timezone,
@@ -53,7 +96,7 @@ export function EquipmentEventList({
   timezone: string;
   emptyMessage?: string;
 }) {
-  const [weather, setWeather] = useState<Record<string, { temperatureF: number; observedAt: string; station: string } | null>>({});
+  const [weather, setWeather] = useState<Record<string, EventWeatherReading | null>>({});
   const [weatherLoading, setWeatherLoading] = useState(true);
   const eventIds = JSON.stringify(events.map(event => event.id));
   const siteId = events[0]?.siteId;
@@ -122,7 +165,12 @@ export function EquipmentEventList({
               <span><Gauge size={13} /> High {formatValue(event.highPressure, 'PSI')}</span>
               <span><Gauge size={13} /> Low {formatValue(event.lowPressure, 'PSI')}</span>
               <span><Thermometer size={13} /> Fluid {formatValue(event.processTemperature, displayTelemetryUnit(event.temperatureUnit, { temperature: true }))}</span>
-              <span title={weather[event.id] ? `Nearby outdoor weather observation · NWS ${weather[event.id]!.station} · ${formatEventTime(weather[event.id]!.observedAt, timezone)} · at or before event, no more than 90 minutes old` : 'No matching historical outdoor weather observation available. Current weather is never substituted.'}><Thermometer size={13} /> Outdoor {weatherLoading ? 'Loading…' : weather[event.id] ? formatValue(weather[event.id]!.temperatureF, '°F') : 'unavailable'}</span>
+              <EventWeather
+                reading={weather[event.id]}
+                loading={weatherLoading}
+                cycle={event.eventType === 'compressor_started' || event.eventType === 'reached_temperature'}
+                timezone={timezone}
+              />
               <span><Zap size={13} /> Current {formatValue(event.compressorAmps, 'A')}</span>
               <span><Clock3 size={13} /> Runtime {formatRuntime(event.runtimeMinutes)}</span>
             </div>

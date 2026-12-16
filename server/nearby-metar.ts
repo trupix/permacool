@@ -1,6 +1,23 @@
 // Only request stations already selected by NWS for the facility; never widen the search
 // to a distant station just to get a more recent timestamp.
-export type WeatherStation = { stationId: string; stationName: string | null; observationUrl: string; distanceKm: number | null };
+export type WeatherStation = {
+  stationId: string;
+  stationName: string | null;
+  observationUrl: string;
+  distanceKm: number | null;
+  elevationM?: number | null;
+};
+
+export type CycleConditions = {
+  humidityPercent: number | null;
+  dewpointF: number | null;
+  elevationM: number | null;
+  altimeterHpa: number | null;
+};
+
+export function reportValue(value: unknown, min: number, max: number): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max ? value : null;
+}
 
 export function distanceKm(lat: number, lon: number, coords: unknown): number | null {
   if (!Array.isArray(coords) || coords.length < 2) return null;
@@ -28,7 +45,16 @@ export async function nearbyMetars(stations: WeatherStation[], userAgent: string
     const observedAtMs = typeof row.obsTime === 'number' ? row.obsTime * 1000 : NaN;
     if (!station || !Number.isFinite(observedAtMs) || observedAtMs > now || now-observedAtMs > 2*3600000 ||
         typeof row.temp !== 'number' || !Number.isFinite(row.temp) || row.temp < -90 || row.temp > 60) return [];
-    return [{ station, observedAtMs, observedTemperatureF: row.temp * 9/5 + 32,
+    // The AWC JSON feed reports dewpoint in °C and the altimeter setting in hPa.
+    // Keep missing humidity absent so it can be derived from this report's dewpoint.
+    const observedTemperatureF = row.temp * 9/5 + 32;
+    const cycleConditions: CycleConditions = {
+      humidityPercent: null,
+      dewpointF: typeof row.dewp === 'number' ? reportValue(row.dewp * 9/5 + 32, -160, observedTemperatureF + 0.2) : null,
+      elevationM: reportValue(row.elev, -500, 9000) ?? reportValue(station.elevationM, -500, 9000),
+      altimeterHpa: reportValue(row.altim, 800, 1100)
+    };
+    return [{ station, observedAtMs, observedTemperatureF, cycleConditions,
       source: 'noaa_metar' as const, sourceUrl: 'https://aviationweather.gov/data/metar/?ids=' + station.stationId }];
   });
 }

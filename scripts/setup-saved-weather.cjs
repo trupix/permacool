@@ -7,6 +7,8 @@ async function main() {
   try {
     const sql = fs.readFileSync('prisma/migrations/20261030000100_saved_event_weather/migration.sql', 'utf8');
     for (const statement of sql.split(';').map(s => s.trim()).filter(Boolean)) await db.$executeRawUnsafe(statement);
+    const extended = fs.readFileSync('prisma/migrations/20261215200000_cycle_weather/migration.sql', 'utf8');
+    for (const statement of extended.split(/^-- next statement\s*$/m)) await db.$executeRawUnsafe(statement.trim());
     console.log('Weather storage created.');
   } finally { await db.$disconnect(); }
   if (process.argv.includes('--configure-schedule-secret')) {

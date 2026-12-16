@@ -1,0 +1,20 @@
+-- Old snapshots remain temperature-only. Do not synthesize historical observations.
+ALTER TABLE "SiteWeatherSnapshot"
+  ADD COLUMN IF NOT EXISTS "humidityPercent" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "dewpointF" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "wetBulbF" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "source" TEXT,
+  ADD COLUMN IF NOT EXISTS "humidityDerived" BOOLEAN,
+  ADD COLUMN IF NOT EXISTS "dewpointDerived" BOOLEAN,
+  ADD COLUMN IF NOT EXISTS "wetBulbPressureHpa" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "pressureSource" TEXT;
+-- next statement
+ALTER TABLE "EventAmbientWeather"
+  ADD COLUMN IF NOT EXISTS "humidityPercent" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "dewpointF" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "wetBulbF" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "source" TEXT,
+  ADD COLUMN IF NOT EXISTS "humidityDerived" BOOLEAN,
+  ADD COLUMN IF NOT EXISTS "dewpointDerived" BOOLEAN,
+  ADD COLUMN IF NOT EXISTS "wetBulbPressureHpa" DOUBLE PRECISION,
+  ADD COLUMN IF NOT EXISTS "pressureSource" TEXT;

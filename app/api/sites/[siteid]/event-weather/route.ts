@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
-import { Prisma } from '@prisma/client';
 import { getCurrentUser } from '@/lib/auth';
-import { db } from '@/lib/db';
+import { savedReadings } from '@/server/event-weather-readings';
 import { getSite } from '@/server/repositories/sites';
 import { attachSavedEventWeather } from '@/server/saved-event-weather';
 
@@ -16,9 +15,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ sit
   if (!body.ids.length) return NextResponse.json({ readings: {} });
   try {
     await attachSavedEventWeather(siteid, body.ids);
-    const rows = await db.$queryRaw<Array<{ eventId: string; temperatureF: number; observedAt: Date; station: string }>>(Prisma.sql`
-      SELECT a.* FROM "EventAmbientWeather" a JOIN "EquipmentEvent" e ON e.id = a."eventId"
-      WHERE e."siteId" = ${siteid} AND e.id IN (${Prisma.join(body.ids)})`);
-    return NextResponse.json({ readings: Object.fromEntries(rows.map(r => [r.eventId, { temperatureF: r.temperatureF, observedAt: r.observedAt.toISOString(), station: r.station }])) }, { headers: { 'Cache-Control': 'private, no-store' } });
+    const rows = await savedReadings(siteid, body.ids);
+    return NextResponse.json({ readings: Object.fromEntries(rows) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch { return NextResponse.json({ readings: {}, unavailable: true }, { status: 503 }); }
 }
