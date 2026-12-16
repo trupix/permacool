@@ -28,7 +28,8 @@ const db = {
   device: {findMany: async()=>[{id:'d',name:'Test'}]}
 };
 const exportsObject = {};
-new Function('require','exports',source)(n=>n==='next/cache'?{unstable_cache:f=>f}:n==='@/lib/db'?{db}:{shouldUseDatabase:()=>true},exportsObject);
+new Function('require','exports',source)(n=>n==='next/cache'?{unstable_cache:f=>f}:n==='@/lib/db'?{db}:
+  n==='@/lib/equipment/telemetry'?require('../lib/equipment/telemetry.ts'):{shouldUseDatabase:()=>true},exportsObject);
 (async()=>{
   const [row] = await exportsObject.getSiteCycleAverages('test');
   assert.equal(row.hours,8);

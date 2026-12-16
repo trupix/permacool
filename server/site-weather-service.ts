@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { hasDatabaseUrl } from '@/lib/env';
 import { parseSiteAddressInput } from '@/server/provisioning-input';
 import type { Site } from '@/types/domain';
-import { distanceKm, nearbyMetars, rankObservedTemperatures, type WeatherStation } from './nearby-metar';
+import { distanceKm, nearbyMetars, rankObservedTemperatures, reportValue, type CycleConditions, type WeatherStation } from './nearby-metar';
 
 const NWS_USER_AGENT = process.env.NWS_USER_AGENT ?? 'PermaCoolOps/1.0 (operations@perma.cool)';
 const OBSERVATION_CURRENT_MS = 90 * 60_000;
@@ -37,8 +37,10 @@ type HourlyPeriod = {
 };
 
 type ObservationProperties = {
+  station?: unknown;
   stationId?: unknown;
   stationName?: unknown;
+  elevation?: QuantitativeValue;
   timestamp?: unknown;
   textDescription?: unknown;
   temperature?: QuantitativeValue;
@@ -77,6 +79,7 @@ type NwsStationFeature = {
   properties?: {
     stationIdentifier?: unknown;
     name?: unknown;
+    elevation?: QuantitativeValue;
   };
 };
 
@@ -98,7 +101,7 @@ function quantityValue(quantity: QuantitativeValue | undefined): number | null {
   return asFiniteNumber(quantity?.value);
 }
 
-function temperatureF(quantity: QuantitativeValue | undefined): number | null {
+export function temperatureF(quantity: QuantitativeValue | undefined): number | null {
   const value = quantityValue(quantity);
   if (value === null) return null;
 
@@ -106,6 +109,31 @@ function temperatureF(quantity: QuantitativeValue | undefined): number | null {
   if (unit.endsWith(':degC')) return (value * 9) / 5 + 32;
   if (unit.endsWith(':K')) return ((value - 273.15) * 9) / 5 + 32;
   return unit.endsWith(':degF') ? value : null;
+}
+
+function elevationM(quantity: QuantitativeValue | undefined): number | null {
+  const value = quantityValue(quantity);
+  if (value === null || typeof quantity?.unitCode !== 'string') return null;
+  if (quantity.unitCode.endsWith(':m')) return reportValue(value, -500, 9000);
+  if (quantity.unitCode.endsWith(':ft')) return reportValue(value * 0.3048, -500, 9000);
+  return null;
+}
+
+export function nwsCycleConditions(properties: ObservationProperties, station?: WeatherStation): CycleConditions {
+  const stationRef = properties.stationId ?? properties.station;
+  const reportStationId = typeof stationRef === 'string' ? stationRef.split('/').filter(Boolean).at(-1) : null;
+  const stationElevation = !reportStationId || reportStationId === station?.stationId
+    ? reportValue(station?.elevationM, -500, 9000) : null;
+  const humidityUnit = properties.relativeHumidity?.unitCode;
+  const dryBulb = temperatureF(properties.temperature);
+  return {
+    humidityPercent: humidityUnit == null || (typeof humidityUnit === 'string' && humidityUnit.endsWith(':percent'))
+      ? reportValue(quantityValue(properties.relativeHumidity), 0, 100) : null,
+    dewpointF: reportValue(temperatureF(properties.dewpoint), -160, dryBulb === null ? 150 : dryBulb + 0.2),
+    elevationM: elevationM(properties.elevation) ?? stationElevation,
+    // Neither NWS barometric pressure nor sea-level pressure is a METAR altimeter setting.
+    altimeterHpa: null
+  };
 }
 
 function windMph(quantity: QuantitativeValue | undefined): number | null {
@@ -302,6 +330,7 @@ export async function resolveWeatherLocation(site: Site): Promise<ResolvedWeathe
       ? [{
           stationId,
           distanceKm: distanceKm(geocoded.latitude, geocoded.longitude, station.geometry?.coordinates),
+          elevationM: elevationM(station.properties?.elevation),
           stationName: typeof station.properties?.name === 'string' ? station.properties.name : null,
           observationUrl: `https://api.weather.gov/stations/${stationId}/observations/latest`
         }]
@@ -322,7 +351,8 @@ export async function resolveWeatherLocation(site: Site): Promise<ResolvedWeathe
 
 export async function fetchBestObservation(
   stations: ResolvedWeatherLocation['stations'],
-  headers: Record<string, string>
+  headers: Record<string, string>,
+  preferComplete = false
 ) {
   const nwsRequests = stations.map(async (station) => {
     const response = await fetch(station.observationUrl, {
@@ -342,6 +372,7 @@ export async function fetchBestObservation(
       observed: payload.properties,
       observedAtMs,
       observedTemperatureF,
+      cycleConditions: nwsCycleConditions(payload.properties, station),
       source: 'nws_observation' as const,
       sourceUrl: station.observationUrl
     };
@@ -352,8 +383,17 @@ export async function fetchBestObservation(
   ]);
   const now = Date.now();
   const observations = rankObservedTemperatures(results.flatMap(r => r.status === 'fulfilled' ? [r.value] : []), now);
-  const selected = rankObservedTemperatures<(typeof observations)[number] | (typeof metars)[number]>([...observations, ...metars], now)[0];
+  const ranked = rankObservedTemperatures<(typeof observations)[number] | (typeof metars)[number]>([...observations, ...metars], now);
+  // For cycle comparisons choose the freshest usable report with moisture data.
+  // The live temperature dashboard continues to use the freshest thermometer.
+  const complete = preferComplete ? ranked.find(r => r.observedTemperatureF !== null &&
+    r.observedTemperatureF >= -140 && r.observedTemperatureF <= 150 &&
+    now - r.observedAtMs <= OBSERVATION_CURRENT_MS &&
+    (r.cycleConditions.humidityPercent !== null || r.cycleConditions.dewpointF !== null)) : null;
+  const selected = complete ?? ranked[0];
   if (!selected) throw new Error('NWS observation requests failed for all nearby stations.');
+  // The dashboard may show other NWS conditions separately. For cycle storage,
+  // keep cycleConditions tied to the selected temperature's exact report.
   const conditions = observations[0];
   return {
     ...selected,
