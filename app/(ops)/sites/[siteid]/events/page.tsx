@@ -6,6 +6,8 @@ import { Download } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { EquipmentEventList } from '@/components/equipment-event-list';
 import { EventsSnapshotRefresh } from '@/components/events-snapshot-refresh';
+import { GoldDropSessions } from '@/components/golddrop-sessions';
+import { GOLD_DEVICE, GOLD_SITE } from '@/server/golddrop-pump-temperature';
 import { SiteSectionNav } from '@/components/site-section-nav';
 import { requireUser } from '@/lib/auth';
 import { groovManageUrlForDevices, nodeRedUrlForDevices } from '@/lib/controller-links';
@@ -60,6 +62,9 @@ export default async function SiteEventsPage({
 
       {through ? <p className="page-copy">Viewing a fixed history · <Link href={`/sites/${site.id}/events`} prefetch={false}>Show latest events</Link></p> : <EventsSnapshotRefresh />}
       <Suspense fallback={<p>Loading cycle averages…</p>}><CycleAverages siteId={site.id} timezone={site.timezone} /></Suspense>
+      {site.id === GOLD_SITE && siteDevices.some(device => device.id === GOLD_DEVICE) ? (
+        <GoldDropSessions key={through ?? 'latest'} timezone={site.timezone} through={through} />
+      ) : null}
       <Suspense fallback={<section className="panel"><p>Loading saved event history…</p></section>}>
         <EventHistory siteId={site.id} timezone={site.timezone} pageNumber={pageNumber} through={through} />
       </Suspense>
