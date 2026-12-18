@@ -28,10 +28,16 @@ export default async function DashboardPage() {
       </header>
 
       {canAccessPlcOperations(user) ? (
-        <Link href="/dashboard/plc-operations" className="list-row link-row">
-          <div><strong>PLC Operations</strong><p>Private planning, standards, maintenance history and controller records</p></div>
-          <span aria-hidden="true">→</span>
-        </Link>
+        <div className="content-grid">
+          <Link href="/dashboard/plc-operations" className="list-row link-row">
+            <div><strong>PLC Operations</strong><p>Private planning, standards, maintenance history and controller records</p></div>
+            <span aria-hidden="true">→</span>
+          </Link>
+          <Link href="/dashboard/telemetry-flow" className="list-row link-row" prefetch={false}>
+            <div><strong>Telemetry Flow</strong><p>Explore GoldDrop readings, uploads and offline recovery</p></div>
+            <span aria-hidden="true">→</span>
+          </Link>
+        </div>
       ) : null}
 
       <DashboardSnapshotRefresh capturedAt={capturedAt} nextRefreshAt={nextRefreshAt} />
