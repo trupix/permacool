@@ -1,16 +1,18 @@
 'use strict';
 const {createHash}=require('node:crypto');
 const {projectAlarm}=require('./alarm-projection.cjs');
+const {projectSamples}=require('./sample-projection.cjs');
 const id=(...parts)=>'queue_'+createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 // Runs INSIDE receiver transaction. Uses existing website column names.
 // No database credentials, connections, production route or control operations.
-function websiteProjection(profile){
+function websiteProjection(profile,eventIds=new Set()){
  const allowed=new Map(profile.mappings.map(m=>[m.key,m]));
- return async(tx,r,ordering)=>{
+ const project=async(tx,r,ordering)=>{
   if(r.scope!==profile.scope)throw Error('Scope mismatch');
   const device=await tx.query('SELECT id FROM "Device" WHERE id=$1 AND "siteId"=$2',[profile.deviceId,profile.siteId]);
   if(device.rows.length!==1)throw Error('Unknown device for site');
   if(r.type==='sample'){
+   if(r.id!==r.session+':'+r.sequence)throw Error('Invalid sample identity');
    if(!Array.isArray(r.signals)||r.signals.length!==allowed.size||new Set(r.signals.map(s=>s.key)).size!==r.signals.length)throw Error('Invalid signals');
    const points=[];
    const signals=new Map(r.signals.map(s=>[s.key,s]));
@@ -46,10 +48,14 @@ function websiteProjection(profile){
    if(!['liquid_pump_on','liquid_pump_off'].includes(r.name)||r.channel!==10||r.semantics!=='command')throw Error('Unsupported event mapping');
    const key=id(r.scope,r.id);
    await tx.query(`INSERT INTO "EquipmentEvent"(id,"dedupeKey","siteId","deviceId",channel,"eventType",message,"occurredAt")
-    VALUES($1,$1,$2,$3,'CH1',$4,$5,$6)`,[key,profile.siteId,profile.deviceId,r.name,
-    'Liquid pump turned '+(r.name==='liquid_pump_on'?'on':'off')+' (channel 10 command)',r.observedAt]);
+    VALUES($1,$7,$2,$3,'CH1',$4,$5,$6) ON CONFLICT ("dedupeKey") DO NOTHING`,[key,profile.siteId,profile.deviceId,r.name,
+    'Liquid pump turned '+(r.name==='liquid_pump_on'?'on':'off')+' (channel 10 command)',r.observedAt,
+    [profile.siteId,profile.deviceId,'CH1',r.name,r.observedAt].join(':')]);
   }
   if(r.type==='alarm'||r.type==='gap')await projectAlarm(tx,r,profile);
+  if(r.type!=='sample')eventIds.add(id(r.scope,r.id));
  };
+ project.finish=(tx,accepted)=>projectSamples(tx,profile,accepted.filter(x=>x.record.type==='sample'),eventIds);
+ return project;
 }
 module.exports={websiteProjection};

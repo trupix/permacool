@@ -32,6 +32,7 @@ class PostgresReceiver {
    // Serialize competing receipts for this single local collector, including
    // the first snapshot, before selecting any per-signal cursors.
    await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))::text',[this.scope]);
+   const accepted=[];
    for(const raw of batch.records){
     const body=JSON.stringify(raw),digest=hash(canonical(raw));
     const r={...raw,observedAt:instant(raw.observedAt)};
@@ -52,6 +53,7 @@ class PostgresReceiver {
      for(const signal of r.signals)ordering.set(signal.key,order(r,signal,byKey.get(signal.key)));
     }
     if(this.project)await this.project(tx,r,ordering);
+    accepted.push({record:r,ordering});
     if(ordering.size){
      const updates=[];
      for(const [signal,d] of ordering)if(d.latest||d.numeric)updates.push({signal,body:d.body,fresh:d.latest});
@@ -64,6 +66,9 @@ class PostgresReceiver {
        WHERE NOT p.fresh AND q.scope=$1 AND q.signal=p.signal`,[this.scope,JSON.stringify(updates)]);
     }
    }
+   // Derive events before COMMIT, only for records inserted in this transaction.
+   // Replayed IDs remain in the original receipt but cannot repeat side effects.
+   if(accepted.length)await this.project?.finish?.(tx,accepted);
   });
   return {scope:this.scope,batchId:batch.batchId,committed:true,ids:batch.records.map(r=>r.id)};
  }
