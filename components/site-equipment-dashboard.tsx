@@ -1423,7 +1423,8 @@ export function SiteEquipmentDashboard({
   const heartbeatIsCurrent = heartbeatPoint
     ? signalIsFresh(heartbeatPoint, telemetry.fetchedAt, CONTROLLER_HEARTBEAT_STALE_MS)
     : false;
-  const vpnStatus = useVpnSessionStatus(siteId, hasConnectionHealthPanel(siteId) && (view === 'overview' || view === 'connectivity'));
+  const monitorVpn = hasConnectionHealthPanel(siteId) && (view === 'overview' || view === 'connectivity');
+  const vpnStatus = useVpnSessionStatus(siteId, monitorVpn);
   const singleControllerView = siteId === 'site-baldwin-park' && (view === 'overview' || view === 'connectivity');
   const [healthClock, setHealthClock] = useState<number | null>(null);
   useEffect(() => {
@@ -1434,9 +1435,10 @@ export function SiteEquipmentDashboard({
   }, [singleControllerView]);
   const controllerConnectionPath = resolveControllerConnectionPath({
     vpnStatus,
+    vpnChecking: monitorVpn && !vpnStatus,
     showIoTimes: siteId === 'site-salinas' && view === 'connectivity',
     // VPN polling is independent of telemetry; new VPN checks can postdate the last telemetry fetch.
-    vpnReferenceTimestamp: siteId === 'site-golddrop' ? new Date().toISOString() : undefined,
+    vpnReferenceTimestamp: monitorVpn ? new Date().toISOString() : undefined,
     points: telemetry.points,
     singleControllerCheck: singleControllerView ? { now: new Date(healthClock ?? Date.now()).toISOString(), feedSource: telemetry.source } : undefined,
     deviceIds: singleControllerView ? [...siteDeviceIds] : [...new Set([
