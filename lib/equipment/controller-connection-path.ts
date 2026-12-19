@@ -115,6 +115,7 @@ export function resolveControllerConnectionPath({
   feedStatus,
   maximumAgeMs = DEFAULT_MAXIMUM_AGE_MS,
   vpnStatus,
+  vpnChecking = false,
   vpnReferenceTimestamp,
   singleControllerCheck,
   showIoTimes = false
@@ -125,6 +126,7 @@ export function resolveControllerConnectionPath({
   feedStatus: 'loading' | 'ready' | 'error';
   maximumAgeMs?: number;
   showIoTimes?: boolean;
+  vpnChecking?: boolean;
   vpnReferenceTimestamp?: string;
   // For a site with unresolved duplicate registrations. Evaluate actual observations
   // against the current clock, never against the age of a cached page or another device.
@@ -162,7 +164,11 @@ export function resolveControllerConnectionPath({
   const vpnReference = vpnReferenceTimestamp ? Date.parse(vpnReferenceTimestamp) : referenceTimestamp ? Date.parse(referenceTimestamp) : Date.now();
   const vpnFresh = Number.isFinite(vpnTime) && vpnReference - vpnTime <= 60_000 && vpnTime - vpnReference <= 5_000;
   const vpnVerified = vpnStatus?.source === 'openvpn-session' && vpnFresh && ['connected', 'disconnected'].includes(vpnStatus.state);
-  const vpn: ConnectionStage = {
+  const vpn: ConnectionStage = vpnChecking && !vpnStatus ? {
+    id: 'vpn', label: 'VPN and EPIC', source: 'openvpn-session',
+    state: 'checking', status: 'Checking VPN…',
+    detail: 'Waiting for the latest OpenVPN session report.', observedAt: null
+  } : {
     id: 'vpn', label: 'VPN and EPIC', source: 'openvpn-session',
     state: !vpnVerified ? 'unmonitored' : vpnStatus?.state === 'connected' ? 'healthy' : 'fault',
     status: !vpnVerified ? (singleControllerCheck ? 'Not monitored' : 'VPN session unverified') : vpnStatus?.state === 'connected' ? 'Connected' : 'Disconnected',
