@@ -23,15 +23,14 @@ async function ingest(request,{enabled,token,database,attachWeather}){
  if(!Array.isArray(batch.records)||!batch.records.length||batch.records.length>100)return reply(400,'invalid_batch');
  if(!batch.records.every(bound))return reply(403,'scope_mismatch');
  try{
-  const receiver=new PostgresReceiver(await database(),profile.scope,websiteProjection(profile));
+  const eventIds=new Set();
+  const receiver=new PostgresReceiver(await database(),profile.scope,websiteProjection(profile,eventIds));
   // Migration is a release step; never DDL on a request or pretend a failed write succeeded.
   const ack=await receiver.receive(batch);
   // A saved batch must still be acknowledged if weather is delayed. The
   // existing quarter-hour reconciliation fills missing weather later.
   if(attachWeather){
-    const ids=batch.records.filter(r=>r.type!=='sample').map(r=>
-      'queue_'+createHash('sha256').update(JSON.stringify([profile.scope,r.id])).digest('hex'));
-    if(ids.length)try{await attachWeather(profile.siteId,ids);}
+    if(eventIds.size)try{await attachWeather(profile.siteId,[...eventIds]);}
     catch{console.warn('GoldDrop queue event weather deferred');}
   }
   return Response.json(ack,{headers:{'Cache-Control':'no-store'}});

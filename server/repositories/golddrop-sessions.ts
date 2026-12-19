@@ -16,11 +16,12 @@ export async function sessionIndex(db: Reader, through: number) {
     ORDER BY e."occurredAt" DESC, e.id DESC LIMIT 3`;
   const rows = await db.$queryRaw<Parameters<typeof buildIndex>[0]>`
     SELECT e."occurredAt" AS time, e."eventType" AS kind,
-           COALESCE(s.value, e.setpoint) AS target, COALESCE(s.unit, e."setpointUnit") AS unit
+           COALESCE(e.setpoint, s.value) AS target,
+           CASE WHEN e.setpoint IS NOT NULL THEN e."setpointUnit" ELSE s.unit END AS unit
     FROM "EquipmentEvent" e
     LEFT JOIN LATERAL (
       SELECT value, unit FROM "TelemetrySample" t
-      WHERE ${pumpEdge} AND t."deviceId" = ${GOLD_DEVICE} AND t.key = 'ch1_setpoint_c'
+      WHERE ${pumpEdge} AND e.setpoint IS NULL AND t."deviceId" = ${GOLD_DEVICE} AND t.key = 'ch1_setpoint_c'
         AND t."capturedAt" < e."occurredAt"
         AND t."capturedAt" >= e."occurredAt" - interval '90 seconds'
       ORDER BY t."capturedAt" DESC, t."receivedAt" DESC, t.id DESC LIMIT 1

@@ -11,6 +11,12 @@ const ALARMS = ['Pressure sensor fault', 'Inlet sensor fault', 'Suction sensor f
   'High superheat', 'Low superheat', 'High temperature', 'Low temperature', 'Pump down',
   'Compressor short cycle', 'Low-pressure cutout', 'Power failure'];
 
+export function describeKe2Alarms(alarmMask: number | null) {
+  const alarms = alarmMask === null ? [] : ALARMS.filter((_, bit) => (alarmMask & (1 << bit)) !== 0);
+  if (alarmMask !== null && (alarmMask & 0xf000)) alarms.push(`Unrecognized alarm (0x${(alarmMask & 0xf000).toString(16).toUpperCase()})`);
+  return alarms;
+}
+
 export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = false) {
   const scoped = points.filter(p => p.deviceId === KE2_DEVICE_ID && p.key.startsWith('ke2_'));
   const find = (key: string) => scoped.find(p => p.key === `ke2_${key}`);
@@ -33,8 +39,7 @@ export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = 
   const controller = valid && value('status_valid') === 1 ? value('controller_on') : null;
   const mask = valid && value('alarms_valid') === 1 ? value('alarm_mask') : null;
   const alarmMask = mask !== null && Number.isInteger(mask) && mask >= 0 && mask <= 65535 ? mask : null;
-  const alarms = alarmMask === null ? [] : ALARMS.filter((_, bit) => (alarmMask & (1 << bit)) !== 0);
-  if (alarmMask !== null && (alarmMask & 0xf000)) alarms.push(`Unrecognized alarm (0x${(alarmMask & 0xf000).toString(16).toUpperCase()})`);
+  const alarms = describeKe2Alarms(alarmMask);
   const communication = !observation ? 'Waiting for KE2 data' : fetchFailed ? 'Communication unavailable' :
     !fresh ? 'Communication stale' : connected ? 'Communication connected' : 'Communication not verified';
   return {

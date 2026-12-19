@@ -56,8 +56,17 @@ test('Production gates, auth, envelope and record scope reject before database u
 });
 test('UTC transaction, combined point/sample batches, pump, alarm, gap and exact commit receipt',async()=>{
   const sqls=[];
+  const savedEvents=new Map();
   const rows=async(sql,...args)=>{
     sqls.push([sql,...args]);
+    if(sql.startsWith('INSERT INTO "EquipmentEvent"')){
+      const drafts=args.length===1?JSON.parse(args[0]):[{id:args[0],dedupeKey:args[6]}];
+      const inserted=[];
+      for(const e of drafts)if(!savedEvents.has(e.dedupeKey)){
+        savedEvents.set(e.dedupeKey,e.id);inserted.push({id:e.id});
+      }
+      return inserted;
+    }
     if(sql.startsWith('INSERT INTO queue_history'))return [{id:args[1]}];
     if(sql.startsWith('SELECT id FROM "Device"')){assert.deepEqual(args,[deviceId,siteId]);return [{id:deviceId}];}
     if(sql.startsWith('SELECT * FROM queue_alarm_cursor'))return [{epoch:0,sequence:0}];
@@ -78,9 +87,12 @@ test('UTC transaction, combined point/sample batches, pump, alarm, gap and exact
   assert.equal(sqls[0][0],"SET LOCAL TIME ZONE 'UTC'");
   const count=table=>sqls.filter(([s])=>s.includes('INSERT INTO "'+table+'"')).length;
   assert.equal(count('TelemetryPoint'),1);assert.equal(count('TelemetrySample'),1);
-  assert.equal(count('EquipmentEvent'),3);assert.equal(count('Alert'),1);
+  // Explicit pump/trip/gap plus the sample-derived batch. Pressure is shared,
+  // and the sample's KE2 alarm mask adds a separate history item.
+  assert.equal(count('EquipmentEvent'),4);assert.equal(count('Alert'),1);
+  assert.equal(savedEvents.size,4);
   assert.equal(weather.length,1);assert.equal(weather[0][0],siteId);
-  assert.deepEqual([...weather[0][1]],sqls.filter(([q])=>q.includes('INSERT INTO "EquipmentEvent"')).map(row=>row[1]));
+  assert.deepEqual([...weather[0][1]],[...savedEvents.values()]);
   const history=sqls.find(([s])=>s.startsWith('INSERT INTO queue_history'));
   assert.equal(history[4].toISOString(),'2026-11-01T08:30:00.000Z');
   assert.equal(JSON.parse(history[6]).observedAt,sample.observedAt);
