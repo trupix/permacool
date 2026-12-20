@@ -118,6 +118,12 @@ export default async function TelemetryFlowPage() {
       </div>
       <FlowGuide panels={panels}/>
     </section>
+    <section className="panel">
+      <p className="eyebrow">GoldDrop · Historical data</p>
+      <h2>Telemetry archive</h2>
+      <p className="page-copy">See which readings were recovered from Google Drive and whether ongoing archiving is enabled.</p>
+      <Link href="/dashboard/plc-operations?site=golddrop&section=archive">View archive verification →</Link>
+    </section>
     <details className="gd-archive">
       <summary>Original monitoring plan &amp; site notes · October 2026</summary>
       <p>Earlier design goals, not a list of installed features. See Rollout above for GoldDrop’s December release.</p>

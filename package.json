@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "prisma generate && node scripts/setup-plc-library.cjs && node scripts/setup-timeline-outbox.cjs && node scripts/setup-cycle-weather.cjs && node scripts/setup-golddrop-queue.cjs && next build",
     "weather:test": "node --experimental-strip-types --test scripts/test-cycle-weather.ts scripts/test-site-weather-freshness.mjs",
+    "archive:labs:test": "node --test scripts/test-lab-archive.cjs",
     "start": "next start",
     "telemetry:test": "node scripts/send-test-telemetry.js",
     "equipment:events:test": "node scripts/test-equipment-events.ts",
@@ -64,6 +65,7 @@
     "unified": "^11.0.5"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "@types/node": "^24.8.1",
     "@types/react": "^18.3.8",
     "@types/react-dom": "^18.3.0",
