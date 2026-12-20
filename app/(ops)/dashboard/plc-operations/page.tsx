@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Activity, BookOpen, ClipboardList, FolderArchive, LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { Activity, Database, BookOpen, ClipboardList, FolderArchive, LayoutDashboard, ShieldCheck } from 'lucide-react';
+import { GoldDropArchive } from './golddrop-archive';
 import { requireUser } from '@/lib/auth';
 import { canAccessPlcOperations } from '@/lib/plc-operations-access';
 import { isSupabaseAuthEnabled } from '@/lib/env';
@@ -21,7 +22,8 @@ const sections = [
   { id: 'plans', label: 'Plans & issues', icon: ClipboardList },
   { id: 'history', label: 'Change history', icon: Activity },
   { id: 'standards', label: 'Standards', icon: ShieldCheck },
-  { id: 'records', label: 'Library & backups', icon: FolderArchive }
+  { id: 'records', label: 'Library & backups', icon: FolderArchive },
+  { id: 'archive', label: 'Telemetry archive', icon: Database }
 ] as const;
 const date = (value: string) => new Date(value).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', timeZoneName: 'short' });
 function DocumentCard({ document, revision, expanded = false }: { document: LibraryDocument; revision: string; expanded?: boolean }) {
@@ -35,7 +37,8 @@ export default async function PlcOperationsPage({ searchParams }: { searchParams
   const requested = params.section;
   const customer = LIBRARY_CUSTOMERS.find(item => item.id === params.site) ?? LIBRARY_CUSTOMERS[0];
   const prefix = `customers/${customer.id}/`;
-  const active = sections.find(section => section.id === requested)?.id ?? 'overview';
+  const visible = sections.filter(item => item.id !== 'archive' || customer.id === 'golddrop');
+  const active = visible.find(section => section.id === requested)?.id ?? 'overview';
   const state = await getPlcLibrary();
   const docs = state.snapshot?.documents ?? [];
   const revision = state.snapshot?.revision ?? '';
@@ -51,10 +54,10 @@ export default async function PlcOperationsPage({ searchParams }: { searchParams
   const locationCount = LIBRARY_CUSTOMERS.filter(item => docs.some(doc => doc.path === `customers/${item.id}/README.md`)).length;
   return <main className={`page-stack ${styles.workspace}`}>
     <header className={styles.header}><div><p className="eyebrow">PermaCool · Private workspace</p><h1>PLC Operations</h1><p className="page-copy">One place for the plan, the work and the evidence.</p></div><span className={styles.private}><ShieldCheck size={15} /> Private · No equipment controls</span></header>
-    <nav className={styles.customers} aria-label="PLC Operations locations">{LIBRARY_CUSTOMERS.map(item => <Link key={item.id} href={`/dashboard/plc-operations?site=${item.id}&section=${active}`} scroll={false} aria-current={customer.id === item.id ? 'page' : undefined}>{item.name}</Link>)}</nav>
-    <nav className="site-section-nav" aria-label="PLC Operations sections">{sections.map(({ id, label, icon: Icon }) => <Link key={id} href={`/dashboard/plc-operations?site=${customer.id}&section=${id}`} scroll={false} className={active === id ? 'is-active' : undefined} aria-current={active === id ? 'page' : undefined}><Icon size={15} aria-hidden="true" /><span>{label}</span></Link>)}</nav>
-    <div className={styles.sync}><strong>GitHub library → PLC Operations</strong><p>Last successful sync: {state.receivedAt ? date(state.receivedAt) : 'Awaiting first publication'}{revision && <> · Revision <code>{revision.slice(0, 7)}</code></>}</p><PlcLibraryRefresh revision={revision || null} receivedAt={state.receivedAt} lastAttemptAt={state.lastAttemptAt} lastError={state.lastError} />{state.lastError && <p className={styles.failure} role="alert">{state.lastError}</p>}<small>Main-branch changes publish automatically, with a confirmation scheduled hourly by GitHub. Scheduled runs can be delayed; use the last successful sync time above. Documentation records, not live PLC health.</small></div>
-    {!state.snapshot ? <SectionCard title="Library records unavailable" eyebrow="No verified snapshot"><p>The page will populate after the GitHub publisher completes successfully. No controller status is inferred from missing records.</p></SectionCard> : <>
+    <nav className={styles.customers} aria-label="PLC Operations locations">{LIBRARY_CUSTOMERS.map(item => <Link key={item.id} href={`/dashboard/plc-operations?site=${item.id}&section=${active === 'archive' && item.id !== 'golddrop' ? 'overview' : active}`} scroll={false} aria-current={customer.id === item.id ? 'page' : undefined}>{item.name}</Link>)}</nav>
+    <nav className="site-section-nav" aria-label="PLC Operations sections">{visible.map(({ id, label, icon: Icon }) => <Link key={id} href={`/dashboard/plc-operations?site=${customer.id}&section=${id}`} scroll={false} className={active === id ? 'is-active' : undefined} aria-current={active === id ? 'page' : undefined}><Icon size={15} aria-hidden="true" /><span>{label}</span></Link>)}</nav>
+    {active !== 'archive' && <div className={styles.sync}><strong>GitHub library → PLC Operations</strong><p>Last successful sync: {state.receivedAt ? date(state.receivedAt) : 'Awaiting first publication'}{revision && <> · Revision <code>{revision.slice(0, 7)}</code></>}</p><PlcLibraryRefresh revision={revision || null} receivedAt={state.receivedAt} lastAttemptAt={state.lastAttemptAt} lastError={state.lastError} />{state.lastError && <p className={styles.failure} role="alert">{state.lastError}</p>}<small>Main-branch changes publish automatically, with a confirmation scheduled hourly by GitHub. Scheduled runs can be delayed; use the last successful sync time above. Documentation records, not live PLC health.</small></div>}
+    {active === 'archive' ? <GoldDropArchive /> : !state.snapshot ? <SectionCard title="Library records unavailable" eyebrow="No verified snapshot"><p>The page will populate after the GitHub publisher completes successfully. No controller status is inferred from missing records.</p></SectionCard> : <>
       {!overview && <p role="status">{customer.name} records are awaiting their first complete GitHub publication.</p>}
       {active === 'overview' && <><div className="metric-grid"><MetricCard label="Locations" value={String(locationCount)} detail={LIBRARY_CUSTOMERS.filter(item => docs.some(doc => doc.path === `customers/${item.id}/README.md`)).map(item => item.name).join(' · ')} /><MetricCard label={`${customer.name} records`} value={String(customerDocs.length)} detail="From the exact revision shown above" /><MetricCard label="Change records" value={String(history.length)} detail="Preparation and installation kept distinct" /><MetricCard label="Source" value="GitHub" detail="One-way publication · no PLC access" /></div>{overview && <DocumentCard key={overview.path} document={overview} revision={revision} expanded />}</>}
       {active === 'notebooks' && <SectionCard title={`${customer.name} notebooks`} eyebrow="Original records · preserved history"><p>Read the dated entries and current build profile together. Historical observations are not a fresh controller check. HTML notebooks are displayed as read-only text, tables and links; scripts and embedded media are excluded.</p>{notebooks.map(doc => <DocumentCard key={doc.path} document={doc} revision={revision} />)}</SectionCard>}
