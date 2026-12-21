@@ -1,7 +1,48 @@
+import { Prisma } from '@prisma/client';
 import { unstable_cache } from 'next/cache';
 import { db } from '@/lib/db';
 import { cycleSensorSimulation } from '@/lib/equipment/telemetry';
 import { shouldUseDatabase } from './shared';
+
+const operatingMs = 8 * 60 * 60 * 1000;
+const freshnessMs = 120_000;
+type StateRun = { start: Date; end: Date; enabled: boolean; samples: number };
+
+// Collapse a bounded, indexed page before returning it to the web server.
+// Keep off runs and singletons: the edge of a page may break or extend a run.
+function readStateRuns(deviceId: string, key: string, floor: Date, cursor: Date | undefined, take: number) {
+  return db.$queryRaw<StateRun[]>(Prisma.sql`
+    WITH bounds AS MATERIALIZED (
+      SELECT min(t) AS oldest, max(t) AS newest FROM (
+        SELECT "capturedAt" AS t FROM "TelemetrySample"
+        WHERE "deviceId" = ${deviceId} AND key = ${key} AND "capturedAt" >= ${floor}
+          ${cursor ? Prisma.sql`AND "capturedAt" < ${cursor}` : Prisma.empty}
+        ORDER BY "capturedAt" DESC LIMIT ${take}
+      ) stamps
+    ), page AS MATERIALIZED (
+      -- Find the page edges from the timestamp index alone. Asking for the
+      -- newest timestamp plus the remaining range lets Postgres batch heap
+      -- reads (BitmapOr) rather than fetching cold rows one disk trip at a time.
+      SELECT "capturedAt" AS t, (value > 0 AND value <> 'NaN'::float8) AS enabled
+      FROM "TelemetrySample"
+      WHERE "deviceId" = ${deviceId} AND key = ${key} AND (
+        "capturedAt" = (SELECT newest FROM bounds)
+        OR ("capturedAt" >= (SELECT oldest FROM bounds) AND "capturedAt" < (SELECT newest FROM bounds))
+      )
+    ), edges AS (
+      SELECT t, enabled, lag(t) OVER w AS newer, lag(enabled) OVER w AS was_enabled
+      FROM (SELECT t, enabled FROM page ORDER BY t DESC LIMIT ${take}) capped
+      WINDOW w AS (ORDER BY t DESC)
+    ), runs AS (
+      SELECT t, enabled, count(*) FILTER (WHERE enabled IS DISTINCT FROM was_enabled
+        OR (enabled AND newer - t > ${freshnessMs} * interval '1 millisecond'))
+        OVER (ORDER BY t DESC ROWS UNBOUNDED PRECEDING) AS run
+      FROM edges
+    )
+    SELECT min(t) AS start, max(t) AS "end", enabled, count(*)::int AS samples
+    FROM runs GROUP BY run, enabled ORDER BY run
+  `);
+}
 
 // Only adjacent, fresh enabled samples establish observed operating time.
 // Missing communication is never silently counted as system-on time.
@@ -17,40 +58,40 @@ const readCycleAverages = unstable_cache(async (siteId: string, _window: number)
   const points = latest.filter((point) => systemKeys.includes(point.key));
   const flags = latest.filter((point) => !systemKeys.includes(point.key))
     .map((point) => ({ ...point, latestTimestamp: point.latestTimestamp.toISOString() }));
+  const floor = new Date(Date.now() - 30 * 86400000);
   const windows: Array<{ deviceId: string; channel: string; start: Date; end: Date }> = [];
   await Promise.all(points.map(async point => {
     let used = 0, read = 0;
     let cursor: Date | undefined;
-    let newer: { capturedAt: Date; value: number } | undefined;
+    let newerOn: Date | undefined;
     const own: typeof windows = [];
-    while (used < 28800000 && read < 50000) {
+    while (used < operatingMs && read < 50000) {
       // Most active units finish on the first read. For long off periods,
       // use a slightly larger bounded page without widening the history.
       const take = Math.min(read === 0 ? 2500 : 5000, 50000 - read);
-      const samples = await db.telemetrySample.findMany({
-        where: { deviceId: point.deviceId, key: point.key, capturedAt: {
-          gte: new Date(Date.now()-30*86400000), ...(cursor ? { lt: cursor } : {})
-        } }, orderBy: { capturedAt: 'desc' }, take, select: { capturedAt: true, value: true }
-      });
-      if (!samples.length) break;
-      read += samples.length;
-      for (const sample of samples) {
-        if (newer) {
-          const gap = newer.capturedAt.getTime()-sample.capturedAt.getTime();
-          if (gap > 0 && gap <= 120000 && newer.value > 0 && sample.value > 0) {
-            const amount = Math.min(gap, 28800000-used);
-            const start = new Date(newer.capturedAt.getTime()-amount);
-            const previous = own[own.length-1];
-            if (previous && previous.start.getTime() === newer.capturedAt.getTime()) previous.start = start;
-            else own.push({ deviceId: point.deviceId, channel: point.key.split('_')[0].toUpperCase(), start, end: newer.capturedAt });
-            used += amount;
-          }
+      const runs = await readStateRuns(point.deviceId, point.key, floor, cursor, take);
+      if (!runs.length) break;
+      const count = runs.reduce((n, run) => n + run.samples, 0);
+      read += count;
+      for (const run of runs) {
+        if (!run.enabled) {
+          newerOn = undefined;
+          continue;
         }
-        newer = sample;
-        if (used >= 28800000) break;
+        // Only bridge two enabled page edges if their samples are fresh.
+        const end = newerOn && newerOn.getTime() - run.end.getTime() <= freshnessMs ? newerOn : run.end;
+        newerOn = run.start;
+        const amount = Math.min(end.getTime() - run.start.getTime(), operatingMs - used);
+        if (amount <= 0) continue;
+        const start = new Date(end.getTime() - amount);
+        const previous = own[own.length - 1];
+        if (previous?.start.getTime() === end.getTime()) previous.start = start;
+        else own.push({ deviceId: point.deviceId, channel: point.key.split('_')[0].toUpperCase(), start, end });
+        used += amount;
+        if (used >= operatingMs) break;
       }
-      cursor = samples[samples.length-1].capturedAt;
-      if (samples.length < take) break;
+      cursor = runs[runs.length - 1].start;
+      if (count < take) break;
     }
     windows.push(...own.reverse());
   }));
@@ -111,7 +152,7 @@ const readCycleAverages = unstable_cache(async (siteId: string, _window: number)
       offLow: off.length ? Math.min(...off) : null, offHigh: off.length ? Math.max(...off) : null,
       betweenLow: between.length ? Math.min(...between) : null, betweenHigh: between.length ? Math.max(...between) : null };
   }));
-}, ['system-on-cycle-averages-v7-quality'], { revalidate: 1800 });
+}, ['system-on-cycle-averages-v8-runs'], { revalidate: 1800 });
 
 const pending = new Map<string, ReturnType<typeof readCycleAverages>>();
 export function getSiteCycleAverages(siteId: string) {
