@@ -121,7 +121,10 @@ export async function GET(
     where: { deviceId: { in: deviceIds } },
     orderBy: { key: "asc" }
   });
-  const responsePoints = points
+  // Mode and handoff checks require the matching System On point, which is
+  // not part of the fast response. Use the rows already loaded above.
+  const checked = await attachTelemetryQuality(siteid, points);
+  const responsePoints = checked
     .filter((point) => scope === "all" || isFastTelemetryKey(point.key))
     .map((point) => ({
       ...point,
@@ -130,7 +133,7 @@ export async function GET(
 
   return NextResponse.json(
     {
-      points: await attachTelemetryQuality(siteid, responsePoints),
+      points: responsePoints,
       source: hasDatabaseUrl() ? "database" : "mock-fallback",
       scope,
       fetchedAt: new Date().toISOString()

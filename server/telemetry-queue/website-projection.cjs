@@ -3,6 +3,55 @@ const {createHash}=require('node:crypto');
 const {projectAlarm}=require('./alarm-projection.cjs');
 const {projectSamples}=require('./sample-projection.cjs');
 const id=(...parts)=>'queue_'+createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+const {instant}=require('./time-order.cjs');
+const readKey=/^source:golddrop-pump:read:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}):([1-9]\d{0,15})$/;
+// Both delivery orders name the same row. A later verified PAC timestamp may
+// refine a provisional sample time, not change a command or rewrite raw history.
+async function savePump(tx,profile,r,eventIds,sampleAt=null){
+ const key=id(r.scope,r.id);
+ const provisional=r.origin==='sample-change';
+ if(provisional&&(!readKey.test(r.id)||r.id!=='source:'+r.sourceId))throw Error('Invalid pump source identity');
+ const dedupe=[profile.siteId,profile.deviceId,'CH1',r.name,provisional?r.id:r.observedAt].join(':');
+ const args=[key,profile.siteId,profile.deviceId,r.name,
+   'Liquid pump turned '+(r.name==='liquid_pump_on'?'on':'off')+' (channel 10 command)',r.observedAt,dedupe];
+ const conflict=sampleAt?`DO UPDATE SET "occurredAt"=EXCLUDED."occurredAt"
+   WHERE "EquipmentEvent".id=EXCLUDED.id AND "EquipmentEvent"."siteId"=EXCLUDED."siteId"
+    AND "EquipmentEvent"."deviceId"=EXCLUDED."deviceId" AND "EquipmentEvent"."eventType"=EXCLUDED."eventType"
+    AND "EquipmentEvent"."occurredAt"=$8::timestamp`:'DO NOTHING';
+ if(sampleAt)args.push(sampleAt);
+ await tx.query(`INSERT INTO "EquipmentEvent"(id,"dedupeKey","siteId","deviceId",channel,"eventType",message,"occurredAt")
+   VALUES($1,$7,$2,$3,'CH1',$4,$5,$6) ON CONFLICT ("dedupeKey") ${conflict}`,args);
+ eventIds.add(key);
+}
+const pacZone=new Intl.DateTimeFormat('en-US',{timeZone:'America/Los_Angeles',hourCycle:'h23',
+ year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',fractionalSecondDigits:3});
+function pacTuple(time){
+ const p=Object.fromEntries(pacZone.formatToParts(time).map(({type,value})=>[type,Number(value)]));
+ return [p.month,p.day,p.year,new Date(Date.UTC(p.year,p.month-1,p.day)).getUTCDay(),p.hour,p.minute,p.second,p.fractionalSecond].join('.')+'.';
+}
+async function refinePump(tx,profile,r,eventIds){
+ const e=r.acquisition?.systemEvidence;
+ if(r.acquisition?.pumpTimeline!=='golddrop-ch10-v1'||e?.reporter!=='S2'||
+    e.pumpSource!=='CH2_doLiquidPump'||e.version!==2||e.semantics!=='command')return;
+ for(const note of e.notices){
+  for(const edge of note.edges||[]){
+   if(!edge.matchedSample||!edge.confirmedAt)continue;
+   const match=readKey.exec(edge.matchedSample);
+   const at=Date.parse(instant(edge.confirmedAt)),start=Date.parse(instant(edge.bracketStart));
+   const end=Date.parse(instant(edge.sampleAt));
+   if(!match||match[1]!==r.session||Number(match[2])>=r.sequence||
+      ![0,1].includes(edge.pump)||![0,1,2,3].includes(edge.before)||(edge.before>>1)===edge.pump||
+      !Number.isSafeInteger(edge.sequence)||edge.sequence<1||edge.sequence>note.sequence||
+      at<=start-500||at>end+1000||end<=start||end-start>=215000||
+      end>Date.parse(instant(note.receivedAt))+1000||at>Date.parse(instant(note.receivedAt))+5000||
+      pacTuple(at)!==edge.pacLocal||pacTuple(at-3600000)===edge.pacLocal||pacTuple(at+3600000)===edge.pacLocal)
+     throw Error('Invalid pump timestamp evidence');
+   await savePump(tx,profile,{scope:r.scope,id:edge.matchedSample,sourceId:edge.matchedSample.slice(7),
+      origin:'sample-change',name:edge.pump?'liquid_pump_on':'liquid_pump_off',observedAt:edge.confirmedAt},
+      eventIds,edge.sampleAt);
+  }
+ }
+}
 // Runs INSIDE receiver transaction. Uses existing website column names.
 // No database credentials, connections, production route or control operations.
 function websiteProjection(profile,eventIds=new Set()){
@@ -44,13 +93,10 @@ function websiteProjection(profile,eventIds=new Set()){
      unit=EXCLUDED.unit,"latestValue"=EXCLUDED."latestValue","latestTimestamp"=EXCLUDED."latestTimestamp","updatedAt"=now()
      WHERE EXCLUDED."latestTimestamp">"TelemetryPoint"."latestTimestamp" OR "TelemetryPoint"."latestTimestamp"=(
        SELECT prior::timestamptz AT TIME ZONE 'UTC' FROM jsonb_to_recordset($1::jsonb) AS q(k text,prior text) WHERE q.k=EXCLUDED.key)`,args);
+   await refinePump(tx,profile,r,eventIds);
   }else if(r.type==='event'){
    if(!['liquid_pump_on','liquid_pump_off'].includes(r.name)||r.channel!==10||r.semantics!=='command')throw Error('Unsupported event mapping');
-   const key=id(r.scope,r.id);
-   await tx.query(`INSERT INTO "EquipmentEvent"(id,"dedupeKey","siteId","deviceId",channel,"eventType",message,"occurredAt")
-    VALUES($1,$7,$2,$3,'CH1',$4,$5,$6) ON CONFLICT ("dedupeKey") DO NOTHING`,[key,profile.siteId,profile.deviceId,r.name,
-    'Liquid pump turned '+(r.name==='liquid_pump_on'?'on':'off')+' (channel 10 command)',r.observedAt,
-    [profile.siteId,profile.deviceId,'CH1',r.name,r.observedAt].join(':')]);
+   await savePump(tx,profile,r,eventIds);
   }
   if(r.type==='alarm'||r.type==='gap')await projectAlarm(tx,r,profile);
   if(r.type!=='sample')eventIds.add(id(r.scope,r.id));

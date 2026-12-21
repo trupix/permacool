@@ -1,7 +1,9 @@
 import { ingest } from '@/server/telemetry-queue/handler.cjs';
 
 export const runtime = 'nodejs';
-// GoldDrop only. Disabled by default. Existing /api/ingest/telemetry remains unchanged.
+// Both explicit approvals stay mandatory. Quality is armed here, but the
+// dashboard keeps its legacy source until queue_latest catches up on commit.
+// No request, first upload or settings on another site can enable this route.
 export async function POST(request: Request) {
   return ingest(request, {
     enabled: process.env.NODE_ENV === 'production' &&

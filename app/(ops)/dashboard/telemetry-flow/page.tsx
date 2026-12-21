@@ -46,7 +46,7 @@ export default async function TelemetryFlowPage() {
       <div><dt>Consistency</dt><dd>2.5 s collection limit · one retry for a mismatched set if time permits · advancing sequence &amp; verified °F required</dd></div>
       <div><dt>Invalid reading</dt><dd>Quality flag + empty value, never a substitute zero. A pressure fault also withholds superheat and saturation.</dd></div>
       <div><dt>Sample time</dt><dd>UTC at end of each sequential read, not the upload time or a simultaneous hardware scan</dd></div>
-      <div><dt>Mode selection</dt><dd>System On checked every 3 s, even at rest. Unknown or stale state → fast sampling. Compressor cycling ≠ system off.</dd></div>
+      <div><dt>Mode selection</dt><dd>S2 plan: PAC notifies Node-RED when the system or pump command changes. Unknown or stale state → fast sampling. Compressor cycling ≠ system off.</dd></div>
     </dl>
   </div>,
     <div key="2">
@@ -74,7 +74,7 @@ export default async function TelemetryFlowPage() {
     </dl>
     <div className="gd-section"><Zap size={16}/> New queue · source connections pending</div>
     <dl className="gd-facts">
-      <div><dt>Priority records</dt><dd>Channel 10 pump On / Off commands · alarm raised / cleared · logging gaps</dd></div>
+      <div><dt>Priority records</dt><dd>Channel 10 command On / Off · alarm raised / cleared · logging gaps. GoldDrop S2 (offline test): PAC sends changes to the local collector even in System Off. Each change triggers a snapshot. A repeated message or upload keeps the same event.</dd></div>
       <div><dt>Alarm types</dt><dd>High-pressure stop · pump-off timeout · required sensor invalid · required I/O lost</dd></div>
       <div><dt>Delivery</dt><dd>Immediate attempt when available, subject to retry delay · save event first, then attach weather</dd></div>
       <div><dt>Cutover rule</dt><dd>One source per event type. The queue alone does not recreate compressor cycles or site status.</dd></div>
@@ -88,8 +88,10 @@ export default async function TelemetryFlowPage() {
       <div><dt>Website at release</dt><dd>Private queue tables deployed · new receiver locked · existing dashboard feed unchanged</dd></div>
       <div><dt>Tested locally</dt><dd>Two five-sample uploads 15.03 s apart · reverse arrival &amp; duplicate replay passed · invalid quality rejected</dd></div>
       <div><dt>EPIC checks left</dt><dd>Confirm PAC mappings, read duration, SQLite availability, persistent storage, restart behavior &amp; flash writes</dd></div>
-      <div><dt>Website checks left</dt><dd>Dedicated credential · retention budget · single event source · enable receipt and quality reporting together</dd></div>
-      <div><dt>Before handoff</dt><dd>Verify live acknowledgments, history backfill, pump events, cooling cycles and weather before retiring any current feed</dd></div>
+      <div><dt>Dec 21 · offline checks</dt><dd>49 readings · 45-second channel 10 cycle · out-of-order events and retries produce one On and one Off. These are commands, not proof of pump movement.</dd></div>
+      <div><dt>Health while resting</dt><dd>Planned: heartbeat and PAC read result every 15 s · report strategy state only on a valid read · independent I/O check. Health expires after 45 s. Process readings expire at 60 s, or 215 s with verified System Off.</dd></div>
+      <div><dt>Website handoff</dt><dd>Receiver stays locked. Empty or older batches leave current readings in place. Once caught up, match the value, source, unit and time. Unknown quality is not a live reading.</dd></div>
+      <div><dt>Before handoff</dt><dd>Dedicated credential · capacity and archive verification · one sender per signal · approved rollback plan. Check receipts, backfill, health, cooling cycles and weather at handoff.</dd></div>
     </dl>
   </div>
   ];
@@ -128,7 +130,7 @@ export default async function TelemetryFlowPage() {
       <summary>Original monitoring plan &amp; site notes · October 2026</summary>
       <p>Earlier design goals, not a list of installed features. See Rollout above for GoldDrop’s December release.</p>
       <div className="gd-notes">
-      <article><h3>Resting is operator Off</h3><p>Compressor and solenoid cycling do not slow telemetry. System On stays at 3-second sampling, including delays and faults.</p></article>
+      <article><h3>Resting is operator Off</h3><p>GoldDrop plan · tested offline. System On, cycling or uncertain: read every 3 s, send every 15 s. Confirmed System Off: 60 s / 125 s. A pump command wakes a read without changing System On. The last four changes can restore event times, not missing sensor readings.</p></article>
       <article><h3>Pump gates the cooling average</h3><p>System and pump must both be commanded On. An interrupted block is excluded; stopped time is never joined to the next calculation. Commands do not prove physical flow.</p></article>
       <article><h3>History survives an outage</h3><p>Unacknowledged samples stay on the controller within the storage limit. If storage fills, new recording can stop. A separate diagnostic journal attempts to report the gap. Missing history is never invented.</p></article>
       <article><h3>Six connection checks</h3><p>VPN, PAC strategy, physical I/O presence, Node-RED, cloud delivery, and website status remain separate. Each needs its own evidence and last-checked time. Connected is green, checking or unknown is gray, and a confirmed failure is red. A planned, deliberately disconnected VPN is not an equipment fault.</p></article>

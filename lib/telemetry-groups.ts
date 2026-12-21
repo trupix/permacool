@@ -45,6 +45,12 @@ export function mergeTelemetryPoints<T extends TelemetryPointIdentity>(
     const existingTimestamp = existing ? Date.parse(existing.latestTimestamp) : Number.NaN;
     const incomingTimestamp = Date.parse(point.latestTimestamp);
 
+    // A slower legacy refresh may arrive after the same numeric point gained
+    // a committed quality verdict (including a null measurement). Do not let
+    // that older response remove the verdict and resurrect the old number.
+    if (existing?.qualitySession && existing.qualitySequence !== undefined &&
+        Number.isFinite(existingTimestamp) && incomingTimestamp === existingTimestamp) continue;
+
     if (
       !existing ||
       !Number.isFinite(existingTimestamp) ||

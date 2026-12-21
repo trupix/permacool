@@ -43,7 +43,8 @@ export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = 
   const communication = !observation ? 'Waiting for KE2 data' : fetchFailed ? 'Communication unavailable' :
     !fresh ? 'Communication stale' : connected ? 'Communication connected' : 'Communication not verified';
   return {
-    communication, connected: fresh && connected, fresh, observedAt: Number.isFinite(observedAt) ? observedAt : null,
+    communication, connected: fresh && connected, fresh, resting: fresh && resting,
+    observedAt: Number.isFinite(observedAt) ? observedAt : null,
     controller: controller === 1 ? 'Controller ON' : controller === 0 ? 'Controller Off' : 'Controller — Unknown',
     externalOff: valid && value('status_valid') === 1 && value('external_system_off_channel3') === 1,
     alarms, alarmsKnown: alarmMask !== null, manualValve: valid && value('valve_manual') === 1,

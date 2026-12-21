@@ -125,6 +125,12 @@ test('DST fold, invalid instants, sequence and session rules survive clock movem
   const rollback={...old,latestTimestamp:at(6000).toISOString(),qualitySequence:2,quality:'clock'};
   assert.equal(mergeTelemetryPoints([old],[rollback])[0],rollback);
   assert.equal(mergeTelemetryPoints([rollback],[old])[0],rollback);
+  const legacy={key:old.key,deviceId,latestTimestamp:old.latestTimestamp};
+  const missing={...old,quality:'missing'};
+  assert.equal(mergeTelemetryPoints([missing],[legacy])[0],missing);
+  const newerPoint={...legacy,latestTimestamp:at(1000).toISOString()};
+  assert.equal(mergeTelemetryPoints([missing],[newerPoint])[0],newerPoint);
+  assert.equal(mergeTelemetryPoints([{...legacy,quality:'unknown'}],[legacy])[0],legacy);
 });
 test('On 60 s, verified Off 215 s, exact point match, invalid metadata and read failure',async()=>{
   let rows,fail=false;
@@ -152,4 +158,48 @@ test('On 60 s, verified Off 215 s, exact point match, invalid metadata and read 
   assert.equal(await api.attachTelemetryQuality('other',p),p);
   assert.equal(await load('server/telemetry-quality.ts',db,{}).attachTelemetryQuality(siteId,p),p);
   p[0].deviceId='other';assert.equal(await q(p),undefined);
+});
+test('GoldDrop · safe legacy-to-queue handoff for all readings',async()=>{
+  const points=profile.mappings.map(m=>({key:m.key,deviceId,unit:m.unit,
+    latestValue:m.unit==='bool'?0:12,latestTimestamp:at(3000)}));
+  const makeRows=ms=>points.map((p,i)=>({signal:p.key,observed_at:at(ms),
+    body:{...profile.mappings[i],value:p.latestValue,quality:'good',_capture:{session:'s',sequence:4}}}));
+  let rows=[],fail=false;
+  const api=load('server/telemetry-quality.ts',{$queryRaw:async()=>{
+    if(fail)throw Error('unavailable');
+    return rows;
+  }},enabled);
+  const read=()=>api.attachTelemetryQuality(siteId,points);
+  assert.equal(await read(),points,'empty cursors leave legacy data alone');
+  rows=makeRows(4000);
+  assert.equal(await read(),points,'complete older backlog is not current');
+  rows[0].body.quality='clock';
+  assert.equal((await read())[0].quality,'clock','a clock correction is not a backlog');
+  rows=makeRows(4000);
+  rows[0].body=null;
+  assert((await read()).every(p=>p.quality==='unknown'),'malformed metadata cannot silently fall back');
+  rows=makeRows(4000);
+  rows[0].observed_at=null;
+  assert.equal((await read())[0].quality,'unknown');
+  rows=makeRows(4000);
+  rows.pop();
+  assert((await read()).every(r=>r.quality==='unknown'),'incomplete data cannot claim health');
+  rows=makeRows(3000);
+  assert.equal((await read()).filter(p=>p.quality==='good').length,49);
+  const temp=rows.find(r=>r.signal==='ch1_temperature_c');
+  temp.body.value=-77;
+  assert.equal((await read()).find(p=>p.key===temp.signal).quality,'unknown');
+  temp.body.quality='missing';temp.body.value=null;
+  assert.equal((await read()).find(p=>p.key===temp.signal).quality,'missing');
+  const sys=rows.find(r=>r.signal==='ch1_system_on');
+  const withoutCommand=points.filter(p=>p.key!=='ch1_system_on');
+  assert((await api.attachTelemetryQuality(siteId,withoutCommand)).every(p=>p.freshnessMode==='unknown'));
+  const savedBody=sys.body;
+  sys.body=null;
+  assert((await read()).every(p=>p.freshnessMode==='unknown'));
+  sys.body=savedBody;
+  sys.body.quality='invalid';
+  assert((await read()).every(p=>p.freshnessMode==='unknown'));
+  fail=true;
+  assert((await read()).every(p=>p.quality==='unknown'),'lookup failure cannot grant legacy display');
 });

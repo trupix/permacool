@@ -25,7 +25,12 @@ function transitions(profile,previous,current,change={}) {
   const input={...profile,siteName:'GoldDrop',capturedAt,incoming,
     previous:before.filter(s=>stateKeys.includes(s.key))};
   const result=evaluateEquipmentTransitions(input);
+  // RC6 saves the pump command as an explicit event, before acknowledging its
+  // source sequence. Keep every reading, but never turn its later capture time
+  // into a second timeline row. Unmarked/older producers keep sample inference.
+  const pumpOwned=current.acquisition?.pumpTimeline==='golddrop-ch10-v1';
   const events=result.events.filter(e=>
+    !(pumpOwned && (e.eventType==='liquid_pump_on'||e.eventType==='liquid_pump_off')) &&
     !(e.eventType==='reached_temperature' && (now.get('ch1_system_on')!==1 ||
       now.get('ch1_high_pressure_stop')!==0)) &&
     !(e.eventType==='high_pressure_stop' && previous && !prior.has('ch1_high_pressure_stop')));
