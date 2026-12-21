@@ -81,11 +81,12 @@ export default async function TelemetryFlowPage() {
     </dl>
   </div>,
     <div key="4">
-    <div className="gd-pair"><h3>Deployment record</h3><span className="text-small text-muted">Dec 16, 2026 · release #119</span></div>
+    <div className="gd-pair"><h3>Deployment record</h3><span className="text-small text-muted">Dec 21, 2026 UTC · dashboard #125</span></div>
     <dl className="gd-facts">
-      <div><dt>Live at release</dt><dd>Original uploader → <span className="gd-lab">/api/ingest/telemetry</span> · 43 of 43 uploads saved · 466 history rows</dd></div>
-      <div><dt>Weather verification</dt><dd>20 of 20 recent GoldDrop events matched · 7 site snapshots across the fleet after release · no new GoldDrop event observed during that check</dd></div>
-      <div><dt>Website at release</dt><dd>Private queue tables deployed · new receiver locked · existing dashboard feed unchanged</dd></div>
+      <div><dt>Dec 21 · website only</dt><dd>All six connection checks passed on Live and Connectivity. CH1 and KE2 readings refreshed after 15 seconds. The new receiver stayed locked.</dd></div>
+      <div><dt>Controller update pending</dt><dd>PAC S2, the RC6 collector and the replacement health sender are offline candidates. GoldDrop still uses the existing uploader.</dd></div>
+      <div><dt>Dec 16 · #119 baseline</dt><dd>Original uploader → <span className="gd-lab">/api/ingest/telemetry</span> · 43 of 43 uploads saved · 466 history rows. Private queue tables deployed with the new receiver locked.</dd></div>
+      <div><dt>Dec 16 · weather</dt><dd>20 of 20 recent GoldDrop events matched · 7 site snapshots across the fleet after release · no new GoldDrop event observed during that check</dd></div>
       <div><dt>Tested locally</dt><dd>Two five-sample uploads 15.03 s apart · reverse arrival &amp; duplicate replay passed · invalid quality rejected</dd></div>
       <div><dt>EPIC checks left</dt><dd>Confirm PAC mappings, read duration, SQLite availability, persistent storage, restart behavior &amp; flash writes</dd></div>
       <div><dt>Dec 21 · offline checks</dt><dd>49 readings · 45-second channel 10 cycle · out-of-order events and retries produce one On and one Off. These are commands, not proof of pump movement.</dd></div>
@@ -108,15 +109,15 @@ export default async function TelemetryFlowPage() {
         <path d="M10 1C7 8 1 11 1 16a9 9 0 1 0 18 0C19 11 13 8 10 1Z" fill="var(--gold)" stroke="var(--ink)" strokeWidth="1.1"/>
         <path d="M10 6C9 12 4 12 4 17c0 5 7 7 9 3 2-3-3-4-3-8 5 5 5 0 0-6Z" fill="var(--paper)" stroke="var(--ink)" strokeWidth="1"/>
       </svg>
-        GoldDrop · EPIC-01 · RC2 plan
+        GoldDrop · EPIC-01 · Telemetry plan
       </div>
       <div className="gd-pair">
         <h2>From the chiller to perma.cool</h2>
         <span className="gd-tag">Illustration · not live readings</span>
       </div>
       <div className="gd-intro text-small">
-        <span className="gd-led">Existing feed live at release</span>
-        <span className="gd-led lock">New receiver deployed, locked on Dec 16, 2026</span>
+        <span className="gd-led">Existing feed verified · Dec 21 UTC</span>
+        <span className="gd-led lock">New receiver locked · PLC unchanged</span>
       </div>
       <FlowGuide panels={panels}/>
     </section>
