@@ -36,7 +36,7 @@ import {
   type RussellUnitCapacityEvaluation,
   type SuctionTemperatureSource
 } from '@/lib/equipment/performance';
-import { resolveControllerConnectionPath } from '@/lib/equipment/controller-connection-path';
+import { GOLDDROP_HEALTH_DEVICE, resolveControllerConnectionPath } from '@/lib/equipment/controller-connection-path';
 import { ConnectionHealthAnnouncer } from '@/components/connection-health-context';
 import { hasConnectionHealthNav, hasConnectionHealthPanel } from '@/lib/equipment/connection-health-sites';
 import { deriveOperatingSequence, deriveSharedPumpSequence } from '@/lib/equipment/operating-sequence';
@@ -1416,23 +1416,23 @@ export function SiteEquipmentDashboard({
     setpoint: analyses.length > 0 && analyses.every((analysis) => Boolean(analysis.signals.setpoint))
   };
   const slowSignalsMapped = Object.values(slowSignalAvailability).every(Boolean);
+  const goldDrop = siteId === 'site-golddrop';
   const heartbeatKeys = new Set(['controllerheartbeat', 'epicheartbeat', 'heartbeat']);
   const heartbeatPoint = [...telemetry.points]
+    .filter((point) => !goldDrop || point.deviceId === GOLDDROP_HEALTH_DEVICE)
     .filter((point) => heartbeatKeys.has(normalizeTelemetryKey(point.key)))
     .sort((left, right) => Date.parse(right.latestTimestamp) - Date.parse(left.latestTimestamp))[0];
-  const heartbeatIsCurrent = heartbeatPoint
-    ? signalIsFresh(heartbeatPoint, telemetry.fetchedAt, CONTROLLER_HEARTBEAT_STALE_MS)
-    : false;
   const monitorVpn = hasConnectionHealthPanel(siteId) && (view === 'overview' || view === 'connectivity');
   const vpnStatus = useVpnSessionStatus(siteId, monitorVpn);
   const singleControllerView = siteId === 'site-baldwin-park' && (view === 'overview' || view === 'connectivity');
   const [healthClock, setHealthClock] = useState<number | null>(null);
+  const checkClock = singleControllerView || (goldDrop && monitorVpn);
   useEffect(() => {
-    if (!singleControllerView) return;
+    if (!checkClock) return;
     setHealthClock(Date.now());
     const timer = window.setInterval(() => setHealthClock(Date.now()), 5_000);
     return () => window.clearInterval(timer);
-  }, [singleControllerView]);
+  }, [checkClock]);
   const controllerConnectionPath = resolveControllerConnectionPath({
     vpnStatus,
     vpnChecking: monitorVpn && !vpnStatus,
@@ -1440,6 +1440,7 @@ export function SiteEquipmentDashboard({
     // VPN polling is independent of telemetry; new VPN checks can postdate the last telemetry fetch.
     vpnReferenceTimestamp: monitorVpn ? new Date().toISOString() : undefined,
     points: telemetry.points,
+    goldDropCheck: goldDrop ? { now: new Date(healthClock ?? Date.now()).toISOString(), feedSource: telemetry.source } : undefined,
     singleControllerCheck: singleControllerView ? { now: new Date(healthClock ?? Date.now()).toISOString(), feedSource: telemetry.source } : undefined,
     deviceIds: singleControllerView ? [...siteDeviceIds] : [...new Set([
       ...siteDeviceIds,
@@ -1451,6 +1452,9 @@ export function SiteEquipmentDashboard({
     feedStatus: telemetry.status,
     maximumAgeMs: CONTROLLER_HEARTBEAT_STALE_MS
   });
+  const heartbeatIsCurrent = goldDrop
+    ? controllerConnectionPath.stages.some(stage => stage.id === 'delivery' && stage.state === 'healthy')
+    : !!heartbeatPoint && signalIsFresh(heartbeatPoint, telemetry.fetchedAt, CONTROLLER_HEARTBEAT_STALE_MS);
   const controllerDiagnosticsEnabled = siteId === 'site-cannon-falls' || siteId === 'site-salinas';
   const mappedRelevantSignals = analyses.flatMap((analysis) =>
     [
@@ -1469,6 +1473,16 @@ export function SiteEquipmentDashboard({
   const telemetryRelevantCount = mappedRelevantSignals.filter((signal) => signal.isFresh).length;
   const staleTelemetryRelevantCount = mappedRelevantSignals.length - telemetryRelevantCount;
   const currentUnitCount = analyses.filter((analysis) => unitHasCurrentTelemetry(analysis.signals)).length;
+  const unavailablePoints = telemetry.points.filter(point => !allowsCurrentReading(point));
+  // A healthy transport doesn't prove that the last process sample is usable.
+  // Don't send operators to Location Specs for a failed quality lookup.
+  const goldDropUnavailable = goldDrop
+    ? unavailablePoints.filter(point => point.deviceId === GOLDDROP_HEALTH_DEVICE)
+    : [];
+  const readingNotice = !goldDropUnavailable.length ? null
+    : currentUnitCount ? 'Some PLC readings unavailable'
+    : goldDropUnavailable.every(point => point.quality === 'stale') ? 'PLC readings stale'
+    : 'PLC readings unavailable';
   const ambiguousAliasCount = analyses.reduce(
     (total, analysis) => total + analysis.signals.ambiguousAliasCount,
     0
@@ -1512,12 +1526,13 @@ export function SiteEquipmentDashboard({
       <div className="salinas-dashboard__connection-card">
         <div className="salinas-dashboard__connection-heading">
           <span
-            className={`salinas-dashboard__pulse ${telemetry.status === 'error' ? 'is-error' : currentUnitCount ? 'is-live' : ''}`}
+            className={`salinas-dashboard__pulse ${telemetry.status === 'error' || readingNotice ? 'is-error' : currentUnitCount ? 'is-live' : ''}`}
           />
           <div>
             <strong>
               {telemetry.status === 'error'
                 ? 'Telemetry feed unavailable'
+                : readingNotice ? readingNotice
                 : ambiguousAliasCount
                   ? 'Device mapping required'
                   : currentUnitCount
@@ -1535,6 +1550,8 @@ export function SiteEquipmentDashboard({
                 ? 'Checking the protected telemetry feed...'
                 : telemetry.status === 'error'
                   ? telemetry.error
+                  : readingNotice
+                    ? 'See Reading quality for the affected signals. Connection checks are independent.'
                   : ambiguousAliasCount
                     ? `${ambiguousAliasCount} aliases appear on more than one device`
                     : currentUnitCount
@@ -1588,10 +1605,10 @@ export function SiteEquipmentDashboard({
 
   return (
     <div className="salinas-dashboard">
-      {telemetry.points.some(point => !allowsCurrentReading(point)) ? (
+      {unavailablePoints.length ? (
         <section className="panel" aria-label="Reading quality" role="status">
-          <strong>Current readings unavailable</strong>
-          <ul>{telemetry.points.filter(point => !allowsCurrentReading(point)).map(point => (
+          <strong>{readingNotice ? `Reading quality · ${readingNotice}` : 'Current readings unavailable'}</strong>
+          <ul>{unavailablePoints.map(point => (
             <li key={point.id}>{point.label || point.key} · {readingQualityLabel(point)}</li>
           ))}</ul>
         </section>
@@ -1645,14 +1662,18 @@ export function SiteEquipmentDashboard({
           <div className="controller-connection-path__heading">
             <div>
               <p className="eyebrow">Controller communication chain · read-only</p>
-              <h2 id="controller-connection-path-title">{controllerConnectionPath.label}</h2>
+              <h2 id="controller-connection-path-title">
+                {readingNotice && controllerConnectionPath.state === 'healthy'
+                  ? 'Connections working · check readings' : controllerConnectionPath.label}
+              </h2>
               <p>
                 Each layer is checked independently so a running strategy cannot hide a disconnected physical I/O board.
               </p>
             </div>
             <span className={`controller-connection-path__summary is-${controllerConnectionPath.state}`}>
               {controllerConnectionPath.state === 'healthy' ? <CheckCircle2 size={15} /> : <ShieldAlert size={15} />}
-              {controllerConnectionPath.state === 'healthy' ? 'All monitored layers current' : 'Review the first non-green layer'}
+              {controllerConnectionPath.state !== 'healthy' ? 'Review the first non-green layer'
+                : readingNotice ? 'Connection checks only' : 'All monitored layers current'}
             </span>
           </div>
 

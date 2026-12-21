@@ -18,7 +18,9 @@ export function Ke2DashboardSection({ points, fetchFailed }: { points: Ke2Point[
       <header className={styles.header}>
         <div className={styles.identity}><span className={styles.icon}><Gauge size={26} /></span><div>
           <p className={styles.eyebrow}>REFRIGERATION CONTROL</p><h2 id="ke2-title">KE2 Temp + Valve</h2>
-          <p className={styles.subtitle}>Live controller readings · updates every 15 seconds</p>
+          <p className={styles.subtitle}>
+            {state.resting ? 'Resting · readings every 60 s · uploads every 125 s' : 'Dashboard refresh every 15 seconds'}
+          </p>
         </div></div>
         <div className={styles.statuses}>
           <span className={`${styles.badge} ${state.connected ? styles.connected : ''}`}><Activity size={15} />{state.communication}</span>

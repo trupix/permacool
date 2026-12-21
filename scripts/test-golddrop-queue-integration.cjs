@@ -182,9 +182,61 @@ test('GoldDrop website | isolated PostgreSQL',async t=>{
   });
 });
 
+test('GoldDrop | committed handoff, 45s pump replay and quality withdrawal',async t=>{
+  await setup();
+  t.after(()=>pg.close());
+  start=Date.now()-225000;
+  const off={ch1_system_on:0,ch1_chiller_run:0,golddrop_liquid_pump_on:0};
+  const marked=(sequence,seconds,values={})=>({
+    ...sample(sequence,{...off,...values},at(seconds/3)),acquisition:{pumpTimeline:'golddrop-ch10-v1'}
+  });
+  const {attachTelemetryQuality}=load('server/telemetry-quality.ts',{
+    '@/server/telemetry-queue/golddrop-profile.cjs':{default:profile}
+  });
+  const read=async()=>attachTelemetryQuality(siteId,await query('SELECT * FROM "TelemetryPoint" WHERE "deviceId"=$1',[deviceId]));
+  await query(`INSERT INTO "TelemetryPoint"(id,"deviceId",key,label,unit,"latestValue","latestTimestamp","updatedAt")
+    SELECT 'legacy-'||key,$1,key,key,unit,value,$2,now()
+    FROM jsonb_to_recordset($3) AS measured(key text,unit text,value float8)`,
+    [deviceId,at(10),JSON.stringify(marked(1,30).signals)]);
+  const legacy=async()=>{
+    const points=await read();
+    assert.equal(points.length,49);
+    assert.ok(points.every(p=>p.quality===undefined && p.latestTimestamp.getTime()===Date.parse(at(10))));
+  };
+  await legacy();
+  await send([marked(1,3),marked(2,100,{ch1_system_on:2})],400);
+  assert.equal(await count('queue_latest'),0);
+  await legacy();
+  await send([marked(1,3)]);
+  await legacy();
+  await send([marked(2,100)]);
+  const resting=await read();
+  assert.equal(resting.length,49);
+  assert.ok(resting.every(p=>p.quality==='good' && p.freshnessMode==='off' && p.staleAfterMs===215000));
+  const edge=(name,seconds)=>({id:'command:'+name,scope,type:'event',channel:10,semantics:'command',
+    name:'liquid_pump_'+name,observedAt:at(seconds/3)});
+  const on=edge('on',120),stop=edge('off',165);
+  const batch=[marked(3,121,{golddrop_liquid_pump_on:1}),marked(4,166)];
+  const pumps=async()=>(await list()).filter(e=>e.eventType.startsWith('liquid_pump_'));
+  await send(batch);
+  assert.equal((await pumps()).length,0);
+  await send([stop]);await send([on]);
+  await send(batch);await send([on,stop]);
+  const history=await pumps();
+  assert.deepEqual(history.map(e=>e.eventType),['liquid_pump_on','liquid_pump_off']);
+  assert.equal(history[1].occurredAt-history[0].occurredAt,45000);
+  await send([marked(5,200,{ch1_temperature_c:null})]);
+  const last=await read(),temp=last.find(p=>p.key==='ch1_temperature_c');
+  assert.equal(temp.quality,'missing');
+  assert.equal(last.filter(p=>p.quality==='good').length,48);
+  assert.equal((await pumps()).length,2);
+  await send([marked(6,210,{ch1_temperature_c:-28})]);
+  assert.ok((await read()).every(p=>p.quality==='good'));
+});
+
 // Supply the local release's node-red source folder as the optional third argument.
 // Run a second isolated database: the receiver pins the first collector session.
-if(process.argv[3])test('RC3: actual read decoder → SQLite → route → sessions → exact receipt',async t=>{
+if(process.argv[3])test('Packaged collector: actual read decoder → SQLite → route → sessions → exact receipt',async t=>{
   const dir=path.resolve(process.argv[3]);
   const {Collector}=require(path.join(dir,'collector.cjs'));
   const {Store}=require(path.join(dir,'queue.cjs'));

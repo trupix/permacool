@@ -12,6 +12,13 @@ assert.equal(good.communication, 'Communication connected');
 assert.deepEqual(good.metrics.map(m => m.value), [-5.3, -4.9, -60, -65.3, 7.8]);
 assert.equal(good.alarmsKnown, true);
 assert.equal(good.alarms.length, 0);
+const resting = base.map(p => ({...p, quality: 'good', freshnessMode: 'off'}));
+assert.equal(readKe2Telemetry(resting, now+125000).resting, true);
+assert.equal(readKe2Telemetry(resting, now+214999).connected, true);
+assert.equal(readKe2Telemetry(resting, now+215000).resting, false);
+assert.equal(readKe2Telemetry(resting, now+215000).connected, false);
+assert.equal(readKe2Telemetry(resting, now+125000, true).resting, false);
+assert.equal(readKe2Telemetry(base, now+125000).resting, false);
 const off = readKe2Telemetry(changed(point('controller_on', 0), point('external_system_off_channel3', 1)), now);
 assert.equal(off.controller, 'Controller Off'); assert.equal(off.connected, true); assert.equal(off.externalOff, true);
 for (const p of [readKe2Telemetry(base, now + 45001), readKe2Telemetry(base, now, true), readKe2Telemetry(base, now - 5001)]) {

@@ -34,6 +34,7 @@ type ResolvedSignal = {
 
 const FUTURE_TOLERANCE_MS = 60_000;
 const DEFAULT_MAXIMUM_AGE_MS = 45_000;
+export const GOLDDROP_HEALTH_DEVICE = 'epic-golddrop-golddrop-epic-01-4oic';
 
 const signalAliases = {
   heartbeat: ['controller_heartbeat', 'epic_heartbeat', 'heartbeat'],
@@ -82,8 +83,9 @@ function resolveSignal(
   if (value === null) return null;
   const observedAt = Date.parse(point.latestTimestamp);
   const referenceTime = referenceTimestamp ? Date.parse(referenceTimestamp) : Date.now();
+  const futureTolerance = point.deviceId === GOLDDROP_HEALTH_DEVICE ? 5_000 : FUTURE_TOLERANCE_MS;
   const fresh = Number.isFinite(observedAt) && Number.isFinite(referenceTime) &&
-    referenceTime - observedAt <= maximumAgeMs && observedAt - referenceTime <= FUTURE_TOLERANCE_MS;
+    referenceTime - observedAt <= maximumAgeMs && observedAt - referenceTime <= futureTolerance;
   return { deviceId: point.deviceId, key: point.key, value, fresh, timestamp: point.latestTimestamp };
 }
 
@@ -103,6 +105,10 @@ function booleanStage(
   if (!signal.fresh) {
     return { id, label, state: 'stale', status: 'Stale', detail: 'The last reported check is older than 45 seconds.', observedAt: signal.timestamp };
   }
+  if (signal.deviceId === GOLDDROP_HEALTH_DEVICE && ![0, 1].includes(signal.value)) {
+    return { id, label, state: 'checking', status: 'Unverified',
+      detail: 'Waiting for a valid 0 or 1 report from GoldDrop.', observedAt: signal.timestamp };
+  }
   return signal.value !== 0
     ? { id, label, state: 'healthy', status: healthyStatus, detail: healthyDetail, observedAt: signal.timestamp }
     : { id, label, state: 'fault', status: faultStatus, detail: faultDetail, observedAt: signal.timestamp };
@@ -117,6 +123,7 @@ export function resolveControllerConnectionPath({
   vpnStatus,
   vpnChecking = false,
   vpnReferenceTimestamp,
+  goldDropCheck,
   singleControllerCheck,
   showIoTimes = false
 }: {
@@ -128,6 +135,7 @@ export function resolveControllerConnectionPath({
   showIoTimes?: boolean;
   vpnChecking?: boolean;
   vpnReferenceTimestamp?: string;
+  goldDropCheck?: { now: string; feedSource: string | null };
   // For a site with unresolved duplicate registrations. Evaluate actual observations
   // against the current clock, never against the age of a cached page or another device.
   singleControllerCheck?: { now: string; feedSource: string | null };
@@ -137,6 +145,12 @@ export function resolveControllerConnectionPath({
   let ambiguous = false;
   let latestReceipt: ConnectionTelemetryPoint | undefined;
   const feedTimestamp = referenceTimestamp;
+  const goldDrop = !!goldDropCheck || scopedDeviceIds.includes(GOLDDROP_HEALTH_DEVICE);
+  if (goldDrop) scopedDeviceIds = scopedDeviceIds.filter(id => id === GOLDDROP_HEALTH_DEVICE);
+  if (goldDropCheck) {
+    referenceTimestamp = goldDropCheck.now;
+    if (!['database', 'saved-database'].includes(goldDropCheck.feedSource ?? '')) points = [];
+  }
   if (singleControllerCheck) {
     referenceTimestamp = singleControllerCheck.now;
     const now = Date.parse(referenceTimestamp);
@@ -229,7 +243,7 @@ export function resolveControllerConnectionPath({
       detail: healthy
           ? (ioChannelFaultCount
             ? 'PAC reports I/O communication available and zero reported channel faults. This does not prove physical output operation.'
-            : (scopedDeviceIds.includes('epic-golddrop-golddrop-epic-01-4oic') && ioCommunicationOk?.key === 'controller_io_communication_ok'
+            : (goldDrop && ioCommunicationOk?.key === 'controller_io_communication_ok'
               ? 'Read-only OptoMMP checks confirm the expected slot 0 and 1 modules are present and the aggregate analog scan is advancing. Individual channel health and physical output operation are not verified.'
               : 'PAC reports I/O communication available. Individual sensor/channel faults and physical output operation are not verified by this check.'))
         : `PAC reports ${communicationHealthy ? 'communication enabled' : 'communication unavailable'}, ${ioUnitReady ? 'I/O unit ready' : 'I/O unit not ready'}, and ${ioChannelFaultCount?.value ?? 'unknown'} channel fault(s).`,
@@ -260,17 +274,32 @@ export function resolveControllerConnectionPath({
     'Reading',
     'Read failed',
     'Publish node_red_pac_read_ok from the read-only health flow.',
-    'Node-RED can read PAC Control without writing to the strategy.',
+    goldDrop ? 'The most recent read-only PAC check succeeded. Sensor quality is checked separately.' :
+      'Node-RED can read PAC Control without writing to the strategy.',
     'Node-RED is running but its PAC API read is failing.'
   );
 
-  const deliveryEvidence = [heartbeat, pacReadOk, strategyRunning, ioCommunicationOk, ioChannelFaultCount]
+  // A failed probe does not publish a strategy state. Keep its last real
+  // timestamp, but never show an older "Running" as a successful new read.
+  // A simultaneous or later independent strategy check is still valid.
+  if (goldDrop && pacRead.state === 'fault' && pacRead.observedAt && strategyRunning?.fresh &&
+      (strategy.state === 'healthy' || strategy.state === 'fault') &&
+      Date.parse(pacRead.observedAt) > Date.parse(strategyRunning.timestamp)) {
+    strategy.detail = `Last confirmed: ${strategy.status.toLowerCase()}. A newer PAC read failed.`;
+    strategy.status = 'Unverified';
+    strategy.state = 'checking';
+  }
+
+  // Independent I/O and strategy traffic cannot stand in for a stopped
+  // GoldDrop heartbeat. Never extend the health window to the 125 s batch rate.
+  const deliveryEvidence = goldDrop ? heartbeat : [heartbeat, pacReadOk, strategyRunning, ioCommunicationOk, ioChannelFaultCount]
     .filter((signal): signal is ResolvedSignal => signal !== null)
     .sort((left, right) => Date.parse(right.timestamp) - Date.parse(left.timestamp))[0] ?? null;
   let delivery: ConnectionStage = !deliveryEvidence
     ? {
         id: 'delivery', label: 'Telemetry delivery', state: 'unmonitored', status: 'Not monitored',
-        detail: 'No site-scoped health signal has reached PermaCool yet.', observedAt: null
+        detail: goldDrop ? 'Waiting for the dedicated GoldDrop heartbeat.' :
+          'No site-scoped health signal has reached PermaCool yet.', observedAt: null
       }
     : !deliveryEvidence.fresh
       ? {
@@ -304,12 +333,13 @@ export function resolveControllerConnectionPath({
           detail: 'The authenticated dashboard loaded the site-scoped telemetry API.', observedAt: referenceTimestamp
         };
 
-  if (singleControllerCheck) {
+  const liveCheck = singleControllerCheck ?? goldDropCheck;
+  if (liveCheck) {
     website.observedAt = feedTimestamp;
-    if (feedStatus === 'ready' && (singleControllerCheck.feedSource !== 'database' || !feedTimestamp)) {
+    if (feedStatus === 'ready' && (liveCheck.feedSource !== 'database' || !feedTimestamp)) {
       website = { ...website, state: 'unmonitored', status: 'Not monitored', observedAt: null,
         detail: 'Waiting for a verified response from the site telemetry API.' };
-    } else if (feedStatus === 'ready' && !(Math.abs(Date.parse(singleControllerCheck.now) - Date.parse(feedTimestamp!)) <= maximumAgeMs)) {
+    } else if (feedStatus === 'ready' && !(Math.abs(Date.parse(liveCheck.now) - Date.parse(feedTimestamp!)) <= maximumAgeMs)) {
       website = { ...website, state: 'stale', status: 'Stale', detail: 'No recent response from the site telemetry API.' };
     }
     if (ambiguous) for (const stage of [strategy, io, pacRead, delivery]) {
