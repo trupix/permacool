@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { Suspense } from 'react';
-import { CycleAverages } from '@/components/cycle-averages';
+import { CycleAverages, startCycleSnapshot } from '@/components/cycle-averages';
 import { Download } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { EquipmentEventList } from '@/components/equipment-event-list';
@@ -27,6 +27,8 @@ export default async function SiteEventsPage({
   const [{ siteid: siteId }, query, user] = await Promise.all([params, searchParams, requireUser()]);
   const site = await getSite(user, siteId);
   if (!site) notFound();
+
+  const cycleSnapshot = startCycleSnapshot(site.id);
 
   const pageNumber = Math.min(10_000_000, Math.max(Number.parseInt(query.page ?? '1', 10) || 1, 1));
   const candidate = typeof query.through === 'string' ? query.through : '';
@@ -61,7 +63,7 @@ export default async function SiteEventsPage({
       </header>
 
       {through ? <p className="page-copy">Viewing a fixed history · <Link href={`/sites/${site.id}/events`} prefetch={false}>Show latest events</Link></p> : <EventsSnapshotRefresh />}
-      <Suspense fallback={<p>Loading cycle averages…</p>}><CycleAverages siteId={site.id} timezone={site.timezone} /></Suspense>
+      <Suspense fallback={<p>Loading cycle averages…</p>}><CycleAverages siteId={site.id} timezone={site.timezone} snapshot={cycleSnapshot} /></Suspense>
       {site.id === GOLD_SITE && siteDevices.some(device => device.id === GOLD_DEVICE) ? (
         <GoldDropSessions key={through ?? 'latest'} timezone={site.timezone} through={through} />
       ) : null}

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { Suspense } from 'react';
-import { CycleAverages } from '@/components/cycle-averages';
+import { CycleAverages, startCycleSnapshot } from '@/components/cycle-averages';
 import { ArrowRight } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { EquipmentEventList } from '@/components/equipment-event-list';
@@ -26,6 +26,8 @@ export default async function SiteDetailPage({ params }: { params: Promise<{ sit
   const site = await getSite(user, siteId);
 
   if (!site) notFound();
+
+  const cycleSnapshot = startCycleSnapshot(site.id);
 
   const [siteDevices, equipmentConfiguration, initialTelemetry] = await Promise.all([
     getDevicesBySite(user, site.id),
@@ -90,7 +92,7 @@ export default async function SiteDetailPage({ params }: { params: Promise<{ sit
           </Link>
         }
       >
-        <Suspense fallback={<p>Loading cycle averages…</p>}><CycleAverages siteId={site.id} timezone={site.timezone} /></Suspense>
+        <Suspense fallback={<p>Loading cycle averages…</p>}><CycleAverages siteId={site.id} timezone={site.timezone} snapshot={cycleSnapshot} /></Suspense>
         <Suspense fallback={<p>Loading recent events…</p>}>
           <RecentSiteEvents siteId={site.id} timezone={site.timezone} />
         </Suspense>

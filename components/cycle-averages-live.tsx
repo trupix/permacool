@@ -20,23 +20,33 @@ function temperature(value: number | null | undefined) {
   return value == null || !Number.isFinite(value) ? 'No temperature history' : `${value.toFixed(1)} °F`;
 }
 
-export function CycleAveragesLive({ siteId, timezone }: { siteId: string; timezone: string }) {
-  const [rows, setRows] = useState<CycleAverageRows | null>(null);
+const refreshMs = 30 * 60 * 1000;
+const windowStart = (time: number) => Math.floor(time / refreshMs) * refreshMs;
+
+export function CycleAveragesLive({ siteId, timezone, initial }: {
+  siteId: string;
+  timezone: string;
+  initial: { rows: CycleAverageRows; startedAt: number; checkedAt: number } | null;
+}) {
+  // Initial props seed this site once. Events' 30-second router refresh must
+  // not restart the timer or replace newer readings from the client.
+  const [seedWindow] = useState(() => initial ? windowStart(initial.startedAt) : 0);
+  const [rows, setRows] = useState<CycleAverageRows | null>(initial?.rows ?? null);
   const [error, setError] = useState(false);
-  const [checked, setChecked] = useState<string | null>(null);
-  const [secondsRemaining, setSecondsRemaining] = useState(1800);
+  const [checked, setChecked] = useState<number | null>(initial?.checkedAt ?? null);
+  const [secondsRemaining, setSecondsRemaining] = useState(() => initial
+    ? Math.max(0, Math.ceil((seedWindow + refreshMs - initial.checkedAt) / 1000)) : 1800);
   const [updating, setUpdating] = useState(false);
   useEffect(() => {
     let stopped = false, busy = false;
-    const refreshMs = 30 * 60 * 1000;
     // Fixed half-hour boundaries survive reloads, navigation, and browser tabs.
     // The schedule is independent of when this component was mounted.
-    let lastAttempt = 0;
+    let lastAttempt = seedWindow;
     const controller = new AbortController();
     async function update() {
       if (stopped || busy || (lastAttempt && document.visibilityState === 'hidden')) return;
       if (Date.now() - lastAttempt < refreshMs) return;
-      lastAttempt = Math.floor(Date.now() / refreshMs) * refreshMs;
+      lastAttempt = windowStart(Date.now());
       busy = true;
       setUpdating(true);
       try {
@@ -44,7 +54,7 @@ export function CycleAveragesLive({ siteId, timezone }: { siteId: string; timezo
         if (!response.ok) throw new Error('Refresh failed');
         const data = await response.json();
         if (!Array.isArray(data.rows)) throw new Error('Invalid response');
-        if (!stopped) { setRows(data.rows); setError(false); setChecked(new Date().toISOString()); }
+        if (!stopped) { setRows(data.rows); setError(false); setChecked(Date.now()); }
       } catch { if (!stopped) setError(true); }
       finally { busy = false; if (!stopped) setUpdating(false); }
     }
@@ -58,7 +68,7 @@ export function CycleAveragesLive({ siteId, timezone }: { siteId: string; timezo
     document.addEventListener('visibilitychange', visible);
     tick();
     return () => { stopped = true; controller.abort(); clearInterval(interval); document.removeEventListener('visibilitychange', visible); };
-  }, [siteId]);
+  }, [siteId, seedWindow]);
   if (!rows) return <p role="status">{error
     ? 'Cycle statistics temporarily unavailable. Reload to retry or wait for the next half-hour update.'
     : 'Loading cycle averages…'}</p>;
