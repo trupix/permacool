@@ -1,5 +1,5 @@
 export const KE2_DEVICE_ID = 'epic-golddrop-golddrop-epic-01-4oic';
-export type Ke2Point = { deviceId: string; key: string; latestValue: unknown; latestTimestamp: string; quality?: string; freshnessMode?: string };
+export type Ke2Point = { deviceId: string; key: string; unit?: string; latestValue: unknown; latestTimestamp: string; quality?: string; freshnessMode?: string };
 export const KE2_METRICS = [
   { key: 'superheat', label: 'Superheat', unit: '°F difference' },
   { key: 'suction_pressure', label: 'Low Pressure', unit: 'psig' },
@@ -17,15 +17,36 @@ export function describeKe2Alarms(alarmMask: number | null) {
   return alarms;
 }
 
-export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = false) {
-  const scoped = points.filter(p => p.deviceId === KE2_DEVICE_ID && p.key.startsWith('ke2_'));
-  const find = (key: string) => scoped.find(p => p.key === `ke2_${key}`);
+// The dual reader uses one pressure and validity pair for both the chart and the
+// panel. Keep GoldDrop's original, unprefixed channel and wiring semantics.
+const circuitUnits: Record<string, string> = {
+  observed_at_ms: 'ms', alarm_mask: 'bitmask', system_status_code: 'code', read_sequence: 'count',
+  superheat: 'delta_degF', suction_pressure: 'psig', suction_temperature: 'degF',
+  saturation_temperature: 'degF', valve_position: '%'
+};
+const statusCodes = new Map([[0, 'Starting'], [1, 'Cooling'], [2, 'Off cycle'], [4, 'Defrost'],
+  [32, 'System off'], [8192, 'Low-pressure cutout'], [16384, 'Test']]);
+const sensorFaults = { superheat: 5, suction_pressure: 1, suction_temperature: 4, saturation_temperature: 1, valve_position: 0 };
+
+export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = false,
+  circuit?: { deviceId: string; channel: string }) {
+  const device = circuit?.deviceId ?? KE2_DEVICE_ID;
+  const prefix = circuit ? circuit.channel.toLowerCase() + '_ke2_' : 'ke2_';
+  const byKey = new Map(points.filter(p => p.deviceId === device &&
+    (p.key.startsWith(prefix) || p.key === 'valid_' + prefix + 'suction_psig')).map(p => [p.key, p]));
+  const find = (key: string) => {
+    if (!circuit) return byKey.get(prefix + key);
+    const name = key === 'suction_pressure' ? prefix + 'suction_psig' :
+      key === 'suction_pressure_valid' ? 'valid_' + prefix + 'suction_psig' : prefix + key;
+    const point = byKey.get(name);
+    return point?.unit === (circuitUnits[key] ?? 'bool') ? point : undefined;
+  };
   const observation = find('observed_at_ms');
   const observedAt = typeof observation?.latestValue === 'number' ? observation.latestValue : NaN;
   const age = now - observedAt;
   const usable = (p: Ke2Point) => p.quality === undefined || p.quality === "good";
-  const resting = observation?.quality === "good" && observation.freshnessMode === "off";
-  const fresh = !!observation && usable(observation) && !fetchFailed && Number.isFinite(observedAt) && age >= -5000 && (resting ? age < 215000 : age <= 45000) &&
+  const resting = !circuit && observation?.quality === "good" && observation.freshnessMode === "off";
+  const fresh = !!observation && usable(observation) && !fetchFailed && Number.isFinite(observedAt) && age >= -5000 && (resting ? age < 215000 : circuit ? age < 45000 : age <= 45000) &&
     Date.parse(observation!.latestTimestamp) === observedAt;
   // Every value/quality flag must belong to the same observation batch. Omitted
   // measurements remain in the database and must never become current again.
@@ -34,10 +55,14 @@ export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = 
     return fresh && p && usable(p) && Date.parse(p.latestTimestamp) === observedAt &&
       typeof p.latestValue === 'number' && Number.isFinite(p.latestValue) ? p.latestValue : null;
   };
-  const connected = value('communication_connected') === 1;
+  const seq = value('read_sequence');
+  const connected = value('communication_connected') === 1 && (!circuit || (seq !== null && Number.isInteger(seq) && seq > 0));
   const valid = connected && value('data_valid') === 1 && value('fahrenheit_verified') === 1;
-  const controller = valid && value('status_valid') === 1 ? value('controller_on') : null;
-  const mask = valid && value('alarms_valid') === 1 ? value('alarm_mask') : null;
+  const status = circuit && valid ? value('system_status_code') : null;
+  const mode = status === null ? undefined : statusCodes.get(status);
+  const controller = circuit ? (mode ? Number(status !== 32) : null) :
+    valid && value('status_valid') === 1 ? value('controller_on') : null;
+  const mask = valid && (circuit || value('alarms_valid') === 1) ? value('alarm_mask') : null;
   const alarmMask = mask !== null && Number.isInteger(mask) && mask >= 0 && mask <= 65535 ? mask : null;
   const alarms = describeKe2Alarms(alarmMask);
   const communication = !observation ? 'Waiting for KE2 data' : fetchFailed ? 'Communication unavailable' :
@@ -46,12 +71,19 @@ export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = 
     communication, connected: fresh && connected, fresh, resting: fresh && resting,
     observedAt: Number.isFinite(observedAt) ? observedAt : null,
     controller: controller === 1 ? 'Controller ON' : controller === 0 ? 'Controller Off' : 'Controller — Unknown',
-    externalOff: valid && value('status_valid') === 1 && value('external_system_off_channel3') === 1,
+    mode, externalOff: circuit ? status === 32 :
+      valid && value('status_valid') === 1 && value('external_system_off_channel3') === 1,
     alarms, alarmsKnown: alarmMask !== null, manualValve: valid && value('valve_manual') === 1,
-    metrics: KE2_METRICS.map(metric => ({ ...metric,
-      value: valid && value(`${metric.key}_valid`) === 1 ? value(metric.key) : null,
-      unavailable: !fresh ? 'Awaiting current data' : !valid ? 'Reading unavailable' :
-        value(`${metric.key}_valid`) !== 1 ? 'Sensor / reading fault' : 'Reading unavailable'
-    }))
+    metrics: KE2_METRICS.map(metric => {
+      const flag = value(`${metric.key}_valid`);
+      const maskBits = sensorFaults[metric.key];
+      const fault = !!circuit && alarmMask !== null && (alarmMask & maskBits) !== 0;
+      const missingMask = !!circuit && maskBits !== 0 && alarmMask === null;
+      const reading = valid && flag === 1 && !fault && !missingMask ? value(metric.key) : null;
+      const valveInvalid = circuit && metric.key === 'valve_position' && reading !== null &&
+        (reading < 0 || reading > 100 || ![0, 1].includes(value('valve_manual') ?? -1));
+      return { ...metric, value: valveInvalid ? null : reading,
+        unavailable: !fresh ? 'Awaiting current data' : valid && (fault || flag === 0) ? 'Sensor / reading fault' : 'Reading unavailable' };
+    })
   };
 }

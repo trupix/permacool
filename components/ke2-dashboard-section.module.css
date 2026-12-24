@@ -1,3 +1,7 @@
+.section[id^="ke2-"] { scroll-margin-top: 148px; min-width: 0; }
+.section[id^="ke2-"] .eyebrow { color: #88d6de; }
+.section[id^="ke2-"] .subtitle { color: #a9becd; }
+.section[id^="ke2-"] .external { color: #edce9e; }
 .section { margin: 24px 0; padding: clamp(18px, 3vw, 30px); border: 1px solid rgba(103, 205, 218, .26); border-radius: 22px; background: linear-gradient(135deg, #102c39, #111b2a 65%); color: #ecf5fa; box-shadow: 0 12px 32px #0002; }
 .header { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 .identity { display: flex; align-items: center; gap: 15px; }

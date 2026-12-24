@@ -1,7 +1,7 @@
 'use client';
 
 import type { CSSProperties, ReactNode } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { allowsCurrentReading, numericCommand, readingQualityLabel } from '@/lib/telemetry-quality';
 import { useVpnSessionStatus } from './use-vpn-session-status';
 import { Ke2DashboardSection } from './ke2-dashboard-section';
@@ -2599,6 +2599,10 @@ export function SiteEquipmentDashboard({
                           ? ' · Independent freezer duty'
                         : ''}
                     </span>
+                    {pressurePairs.some(p => p.channel === asset.dashboardChannel && p.ke2Address) &&
+                      <div><a href={'#ke2-' + asset.dashboardChannel.toLowerCase()}>
+                        {asset.dashboardChannel} KE2 Temp + Valve ↓
+                      </a></div>}
                     {pressurePairs.some(p => p.channel === asset.dashboardChannel) &&
                       <div><a href={'#suction-' + asset.dashboardChannel.toLowerCase()}>
                         {asset.dashboardChannel} suction history · KE2 vs Opto 22 ↓
@@ -2666,9 +2670,14 @@ export function SiteEquipmentDashboard({
         </>
       ) : null}
 
-      {pressurePairs.map(profile =>
-        <SuctionHistoryPanel key={profile.deviceId + profile.channel} profile={profile} />
-      )}
+      {pressurePairs.map(profile => (
+        <Fragment key={profile.deviceId + profile.channel}>
+          {profile.ke2Address && (
+            <Ke2DashboardSection circuit={profile} points={telemetry.points} fetchFailed={telemetry.status === 'error'} />
+          )}
+          <SuctionHistoryPanel profile={profile} />
+        </Fragment>
+      ))}
 
       {view === 'overview' && siteId === 'site-golddrop' ? (
         <Ke2DashboardSection points={telemetry.points} fetchFailed={telemetry.status === 'error'} />

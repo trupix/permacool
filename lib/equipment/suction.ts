@@ -1,10 +1,11 @@
 // KE2-SUCTION-01. Register only explicitly commissioned circuits, never by sensor discovery.
 export type SuctionProfile = {
   siteId: string; deviceId: string; channel: string; timeZone: string; cadenceMs: number;
+  ke2Address?: string;
 };
 export const suctionProfiles: readonly SuctionProfile[] = [
-  { siteId: 'site-salinas', deviceId: 'epic-mvp-01', channel: 'CH1', timeZone: 'America/Los_Angeles', cadenceMs: 15_000 },
-  { siteId: 'site-salinas', deviceId: 'epic-mvp-01', channel: 'CH2', timeZone: 'America/Los_Angeles', cadenceMs: 15_000 }
+  { siteId: 'site-salinas', deviceId: 'epic-mvp-01', channel: 'CH1', ke2Address: '002', timeZone: 'America/Los_Angeles', cadenceMs: 15_000 },
+  { siteId: 'site-salinas', deviceId: 'epic-mvp-01', channel: 'CH2', ke2Address: '001', timeZone: 'America/Los_Angeles', cadenceMs: 15_000 }
 ];
 export const suctionMinutes = [15, 60, 480, 1440] as const;
 export function suctionKeys(channel: string) {
