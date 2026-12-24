@@ -130,6 +130,7 @@ export default async function TelemetryFlowPage() {
         <article><h3>3 · Compare</h3><p>Plate minus condenser in psi. A missing, simulated or invalid reading leaves a gap in the difference, not a zero or an alarm.</p></article>
       </div>
       <p className="page-copy">Royle Oil (Salinas) · CH1 (002) and CH2 (001). Each 15-second report pairs plate and rooftop pressures. The KE2 panels use the same report for superheat, suction and saturation temperatures, valve position, controller state and alarms. Missing readings stay blank. Controller On does not prove the compressor is running.</p>
+      <p className="page-copy">Royle Oil current · The 15-second operating report carries CH1 and CH2 compressor amps (0–120 A) and one shared CH1 pump (0–30 A). A failed read marks that gauge unavailable. A measured 0 A stays visible.</p>
       <Link href="/sites/site-salinas#ke2-ch1">CH1 KE2 readings →</Link>
       {' · '}
       <Link href="/sites/site-salinas#suction-ch1">View CH1 KE2 trends →</Link>
