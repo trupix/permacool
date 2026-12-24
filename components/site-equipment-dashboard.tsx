@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { allowsCurrentReading, numericCommand, readingQualityLabel } from '@/lib/telemetry-quality';
 import { useVpnSessionStatus } from './use-vpn-session-status';
 import { Ke2DashboardSection } from './ke2-dashboard-section';
+import dynamic from 'next/dynamic';
+import { suctionProfiles } from '@/lib/equipment/suction';
 import {
   BookOpen,
   CheckCircle2,
@@ -66,6 +68,8 @@ import type {
   ProcessSolventSelection,
   SiteEquipmentRecord
 } from '@/lib/equipment/types';
+
+const SuctionHistoryPanel = dynamic(() => import('./suction-history').then(m => m.SuctionHistoryPanel));
 
 type TelemetryPoint = {
   quality?: string;
@@ -1394,6 +1398,8 @@ export function SiteEquipmentDashboard({
   }, [analyses, draft.solvent, sharedProcessLoop, siteUsesSharedProcessLoop]);
 
   const readyCount = readinessRows.filter((row) => row.available).length;
+  const pressurePairs = suctionProfiles.filter(p => view === 'overview' &&
+    p.siteId === siteId && telemetry.points.some(point => point.deviceId === p.deviceId));
   const fastSignalAvailability = {
     temperature: siteUsesSharedProcessLoop
       ? sharedProcessLoop?.temperature?.isFresh === true
@@ -2593,6 +2599,10 @@ export function SiteEquipmentDashboard({
                           ? ' · Independent freezer duty'
                         : ''}
                     </span>
+                    {pressurePairs.some(p => p.channel === asset.dashboardChannel) &&
+                      <div><a href={'#suction-' + asset.dashboardChannel.toLowerCase()}>
+                        {asset.dashboardChannel} suction history · KE2 vs Opto 22 ↓
+                      </a></div>}
                   </div>
                   <span className={`salinas-dashboard__run-state ${highPressureStop ? 'is-alarm' : status === true ? 'is-running' : status === false ? 'is-stopped' : ''}`}>
                     {runStateText}
@@ -2655,6 +2665,10 @@ export function SiteEquipmentDashboard({
       </section>
         </>
       ) : null}
+
+      {pressurePairs.map(profile =>
+        <SuctionHistoryPanel key={profile.deviceId + profile.channel} profile={profile} />
+      )}
 
       {view === 'overview' && siteId === 'site-golddrop' ? (
         <Ke2DashboardSection points={telemetry.points} fetchFailed={telemetry.status === 'error'} />
