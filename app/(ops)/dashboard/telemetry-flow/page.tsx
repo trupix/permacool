@@ -129,7 +129,9 @@ export default async function TelemetryFlowPage() {
         <article><h3>2 · Save</h3><p>Node-RED reports each usable pressure in psig with its own validity. The website keeps the original readings and collection time.</p></article>
         <article><h3>3 · Compare</h3><p>Plate minus condenser in psi. A missing, simulated or invalid reading leaves a gap in the difference, not a zero or an alarm.</p></article>
       </div>
-      <p className="page-copy">First target: Salinas CH2 · 15-second scans. The Live page shows whether paired readings have arrived. Other circuits require individual commissioning.</p>
+      <p className="page-copy">Royle Oil (Salinas) · CH1 and CH2 · 15-second scans. Each circuit pairs its own plate and rooftop readings. The Live page shows when each pair was recorded.</p>
+      <Link href="/sites/site-salinas#suction-ch1">View CH1 suction history →</Link>
+      {' · '}
       <Link href="/sites/site-salinas#suction-ch2">View CH2 suction history →</Link>
     </section>
     <section className="panel">

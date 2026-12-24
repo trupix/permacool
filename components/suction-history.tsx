@@ -56,9 +56,9 @@ export function SuctionHistoryPanel({ profile }: Props) {
     ['roof', 'Condenser · Opto 22', selected?.simulated ? 'Simulated' : number(selected?.roof), 'psig'],
     ['delta', 'Plate − condenser', number(selected?.delta, true), 'psi']
   ];
-  return <section id={id} className={styles.panel} aria-labelledby={id + '-title'}>
+  return <section id={id} className={styles.panel} aria-labelledby={id + '-channel ' + id + '-title'}>
     <header className={styles.header}>
-      <div><p className={styles.kicker}>LOW PRESSURE · {profile.channel}</p>
+      <div><p id={id + '-channel'} className={styles.kicker}>LOW PRESSURE · {profile.channel}</p>
         <h2 id={id + '-title'}>Suction pressure</h2></div>
       <div className={styles.ranges} role="group" aria-label="History window">
         {suctionMinutes.map((m, i) => <button key={m} type="button" aria-pressed={minutes === m}

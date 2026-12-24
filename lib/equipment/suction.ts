@@ -3,6 +3,7 @@ export type SuctionProfile = {
   siteId: string; deviceId: string; channel: string; timeZone: string; cadenceMs: number;
 };
 export const suctionProfiles: readonly SuctionProfile[] = [
+  { siteId: 'site-salinas', deviceId: 'epic-mvp-01', channel: 'CH1', timeZone: 'America/Los_Angeles', cadenceMs: 15_000 },
   { siteId: 'site-salinas', deviceId: 'epic-mvp-01', channel: 'CH2', timeZone: 'America/Los_Angeles', cadenceMs: 15_000 }
 ];
 export const suctionMinutes = [15, 60, 480, 1440] as const;
