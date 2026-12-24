@@ -2605,7 +2605,7 @@ export function SiteEquipmentDashboard({
                       </a></div>}
                     {pressurePairs.some(p => p.channel === asset.dashboardChannel) &&
                       <div><a href={'#suction-' + asset.dashboardChannel.toLowerCase()}>
-                        {asset.dashboardChannel} suction history · KE2 vs Opto 22 ↓
+                        {asset.dashboardChannel} KE2 trends · pressures, temperatures, superheat &amp; valve ↓
                       </a></div>}
                   </div>
                   <span className={`salinas-dashboard__run-state ${highPressureStop ? 'is-alarm' : status === true ? 'is-running' : status === false ? 'is-stopped' : ''}`}>

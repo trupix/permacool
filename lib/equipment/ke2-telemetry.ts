@@ -28,6 +28,20 @@ const statusCodes = new Map([[0, 'Starting'], [1, 'Cooling'], [2, 'Off cycle'], 
   [32, 'System off'], [8192, 'Low-pressure cutout'], [16384, 'Test']]);
 const sensorFaults = { superheat: 5, suction_pressure: 1, suction_temperature: 4, saturation_temperature: 1, valve_position: 0 };
 
+function channelKey(prefix: string, key: string) {
+  return key === 'suction_pressure' ? prefix + 'suction_psig' :
+    key === 'suction_pressure_valid' ? 'valid_' + prefix + 'suction_psig' : prefix + key;
+}
+
+// Same device packet, units and validity checks for both Live and saved samples.
+export function ke2HistoryColumns(channel: string) {
+  const prefix = channel.toLowerCase() + '_ke2_';
+  return [
+    'observed_at_ms', 'communication_connected', 'data_valid', 'fahrenheit_verified', 'read_sequence',
+    'system_status_code', 'alarm_mask', 'valve_manual', ...KE2_METRICS.flatMap(({key}) => [key, key + '_valid'])
+  ].map(key => ({ key: channelKey(prefix, key), unit: circuitUnits[key] ?? 'bool' }));
+}
+
 export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = false,
   circuit?: { deviceId: string; channel: string }) {
   const device = circuit?.deviceId ?? KE2_DEVICE_ID;
@@ -36,9 +50,7 @@ export function readKe2Telemetry(points: Ke2Point[], now: number, fetchFailed = 
     (p.key.startsWith(prefix) || p.key === 'valid_' + prefix + 'suction_psig')).map(p => [p.key, p]));
   const find = (key: string) => {
     if (!circuit) return byKey.get(prefix + key);
-    const name = key === 'suction_pressure' ? prefix + 'suction_psig' :
-      key === 'suction_pressure_valid' ? 'valid_' + prefix + 'suction_psig' : prefix + key;
-    const point = byKey.get(name);
+    const point = byKey.get(channelKey(prefix, key));
     return point?.unit === (circuitUnits[key] ?? 'bool') ? point : undefined;
   };
   const observation = find('observed_at_ms');
