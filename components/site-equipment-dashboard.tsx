@@ -410,6 +410,12 @@ function signalIsFresh(
   );
 }
 
+// Keep the signed PAC sample for history. Only normalize a negative zero
+// on Royle Oil's one-decimal current gauges, never a missing reading.
+function currentDialValue(siteId: string, amps: number | null): number | null {
+  return siteId === 'site-salinas' && amps !== null && amps < 0 && amps > -0.05 ? 0 : amps;
+}
+
 function pointNumber(point: TelemetryPoint | undefined, referenceTimestamp: string | null): NumericSignal | null {
   if (!point || !allowsCurrentReading(point)) return null;
 
@@ -2516,12 +2522,16 @@ export function SiteEquipmentDashboard({
               />
               <TelemetryDial3D
                 label="Pump current"
-                value={sharedProcessLoop.pumpAmps?.value ?? null}
+                value={currentDialValue(siteId, sharedProcessLoop.pumpAmps?.value ?? null)}
                 status={sharedProcessLoop.pumpStatus}
                 unit="A"
                 minimum={0}
-                maximum={120}
-                detail={signalDetail(sharedProcessLoop.pumpAmps, 'Waiting for shared pump sensor', telemetry.status === 'error')}
+                maximum={siteId === 'site-salinas' ? 30 : 120}
+                detail={signalDetail(
+                  sharedProcessLoop.pumpAmps,
+                  siteId === 'site-salinas' && sharedProcessLoop.pumpAmps ? 'Shared CH1 pump' : 'Waiting for shared pump sensor',
+                  telemetry.status === 'error'
+                )}
                 accent="cyan"
                 renderer="glossy-svg"
               />
@@ -2562,14 +2572,14 @@ export function SiteEquipmentDashboard({
             const temperatureIsDemo = localDialDemoEnabled && !signals.temperature;
             const dischargeIsDemo = localDialDemoEnabled && !signals.highPressure;
             const suctionIsDemo = localDialDemoEnabled && !signals.lowPressure;
-            const currentIsDemo = localDialDemoEnabled && !signals.compressorAmps;
+            const currentIsDemo = localDialDemoEnabled && siteId !== 'site-salinas' && !signals.compressorAmps;
             const temperatureValue = signals.temperature?.value ??
               (temperatureIsDemo ? -38 + Math.sin(demoPhase) * 4 - index * 1.2 : null);
             const dischargeValue = signals.highPressure?.value ??
               (dischargeIsDemo ? 218 + Math.sin(demoPhase + 0.8) * 22 + index * 8 : null);
             const suctionValue = signals.lowPressure?.value ??
               (suctionIsDemo ? 34 + Math.sin(demoPhase + 1.6) * 7 + index * 2 : null);
-            const currentValue = signals.compressorAmps?.value ??
+            const currentValue = currentDialValue(siteId, signals.compressorAmps?.value ?? null) ??
               (currentIsDemo ? 47 + Math.sin(demoPhase + 2.3) * 6 + index * 4 : null);
             const pumpCurrentValue = signals.pumpAmps?.value ?? null;
             const runStateText = highPressureStop
