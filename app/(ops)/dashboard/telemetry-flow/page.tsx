@@ -122,6 +122,17 @@ export default async function TelemetryFlowPage() {
       <FlowGuide panels={panels}/>
     </section>
     <section className="panel">
+      <p className="eyebrow">KE2 · Paired suction standard</p>
+      <h2>One circuit, two pressure taps</h2>
+      <div className="gd-notes">
+        <article><h3>1 · Read</h3><p>Plate suction from KE2 and condenser suction from Opto 22. Use the same circuit and capture. Discharge pressure is separate.</p></article>
+        <article><h3>2 · Save</h3><p>Node-RED reports each usable pressure in psig with its own validity. The website keeps the original readings and collection time.</p></article>
+        <article><h3>3 · Compare</h3><p>Plate minus condenser in psi. A missing, simulated or invalid reading leaves a gap in the difference, not a zero or an alarm.</p></article>
+      </div>
+      <p className="page-copy">First target: Salinas CH2 · 15-second scans. The Live page shows whether paired readings have arrived. Other circuits require individual commissioning.</p>
+      <Link href="/sites/site-salinas#suction-ch2">View CH2 suction history →</Link>
+    </section>
+    <section className="panel">
       <p className="eyebrow">GoldDrop · Historical data</p>
       <h2>Telemetry archive</h2>
       <p className="page-copy">See which readings were recovered from Google Drive and whether ongoing archiving is enabled.</p>
