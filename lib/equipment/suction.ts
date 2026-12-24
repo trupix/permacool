@@ -15,10 +15,22 @@ export function suctionKeys(channel: string) {
   return { plate, roof, plateValid: 'valid_' + plate, roofValid: 'valid_' + roof, simulated: 'simulated_' + roof };
 }
 
-export type SuctionReading = { at: number; plate: number | null; roof: number | null; delta: number | null; simulated: boolean };
+export type Ke2Trends = {
+  suctionTemp: number | null; saturationTemp: number | null; superheat: number | null;
+  valve: number | null; manual: boolean; mode: string | null;
+};
+export type SuctionReading = {
+  at: number; plate: number | null; roof: number | null; delta: number | null; simulated: boolean;
+  ke2?: Ke2Trends;
+};
 export type SuctionHistory = { from: number; through: number; readings: SuctionReading[] };
 export type SuctionSample = { at: number; key: string; value: unknown; unit: string; batch: string };
 type Frame = Map<string, SuctionSample>;
+
+export function pressurePair(at: number, plate: number | null, roof: number | null, simulated: boolean): SuctionReading {
+  const diff = plate !== null && roof !== null ? plate - roof : null;
+  return { at, plate, roof, delta: Number.isFinite(diff) ? diff : null, simulated };
+}
 
 // Every capture is independent. Invalid samples are kept as breaks in the plot.
 // If different packets claim the same instant, do not splice them into one reading.
@@ -42,8 +54,7 @@ export function suctionReadings(profile: SuctionProfile, samples: SuctionSample[
     const sim = get(keys.simulated, 'bool');
     const plate = get(keys.plateValid, 'bool') === 1 ? get(keys.plate, 'psig') : null;
     const roof = sim === 0 && get(keys.roofValid, 'bool') === 1 ? get(keys.roof, 'psig') : null;
-    const diff = plate !== null && roof !== null ? plate - roof : null;
-    return { at, plate, roof, delta: Number.isFinite(diff) ? diff : null, simulated: sim === 1 };
+    return pressurePair(at, plate, roof, sim === 1);
   }).sort((a, b) => a.at - b.at);
 }
 

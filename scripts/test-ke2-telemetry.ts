@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 // @ts-ignore Node's native TypeScript runner requires the explicit extension.
-import { readKe2Telemetry, KE2_DEVICE_ID, KE2_METRICS, type Ke2Point } from '../lib/equipment/ke2-telemetry.ts';
+import { ke2HistoryColumns, readKe2Telemetry, KE2_DEVICE_ID, KE2_METRICS, type Ke2Point } from '../lib/equipment/ke2-telemetry.ts';
 const now = Date.now();
 const point = (key: string, value: number, timestamp = now): Ke2Point => ({ deviceId: KE2_DEVICE_ID, key: `ke2_${key}`, latestValue: value, latestTimestamp: new Date(timestamp).toISOString() });
 const base = [point('observed_at_ms', now), ...['communication_connected', 'data_valid', 'fahrenheit_verified', 'status_valid', 'alarms_valid', 'controller_on'].map(k => point(k, 1)), point('external_system_off_channel3', 0), point('alarm_mask', 0), ...KE2_METRICS.flatMap((m, i) => [point(m.key, [-5.3, -4.9, -60, -65.3, 7.8][i]), point(`${m.key}_valid`, 1)])];
@@ -58,6 +58,15 @@ function frame(ch: string, pressure: number, status: number, valve: number, at =
   ];
 }
 const mix = [...base, ...frame('CH1', -1.2, 32, 0), ...frame('CH2', 12.6, 1, 42.3, now-7000)];
+for (const id of ['CH1','CH2']) {
+  const columns = ke2HistoryColumns(id);
+  assert.equal(new Set(columns.map(c => c.key)).size, 18);
+  for (const column of columns) {
+    const tag = mix.find(p => p.key === column.key);
+    assert.equal(tag?.unit, column.unit, column.key);
+    assert.ok(column.key.includes(id.toLowerCase() + '_ke2_'));
+  }
+}
 
 const roy = (key = '', update: Partial<Ke2Point> = {}) =>
   readKe2Telemetry(mix.map(p => p.key === 'ch1_ke2_' + key ? {...p,...update} : p), now, false, chOne);

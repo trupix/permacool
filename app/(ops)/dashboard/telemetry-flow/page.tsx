@@ -132,11 +132,12 @@ export default async function TelemetryFlowPage() {
       <p className="page-copy">Royle Oil (Salinas) · CH1 (002) and CH2 (001). Each 15-second report pairs plate and rooftop pressures. The KE2 panels use the same report for superheat, suction and saturation temperatures, valve position, controller state and alarms. Missing readings stay blank. Controller On does not prove the compressor is running.</p>
       <Link href="/sites/site-salinas#ke2-ch1">CH1 KE2 readings →</Link>
       {' · '}
-      <Link href="/sites/site-salinas#suction-ch1">View CH1 suction history →</Link>
+      <Link href="/sites/site-salinas#suction-ch1">View CH1 KE2 trends →</Link>
       {' · '}
       <Link href="/sites/site-salinas#ke2-ch2">CH2 KE2 readings →</Link>
       {' · '}
-      <Link href="/sites/site-salinas#suction-ch2">View CH2 suction history →</Link>
+      <Link href="/sites/site-salinas#suction-ch2">View CH2 KE2 trends →</Link>
+      <p className="page-copy">KE2 trends · Select a time to compare both suction pressures, their difference, suction and saturation temperatures, superheat and valve position. Choose 15 minutes, 1, 8 or 24 hours. Gaps mark missing or invalid readings. History uses saved reports, with no extra controller polling.</p>
     </section>
     <section className="panel">
       <p className="eyebrow">GoldDrop · Historical data</p>

@@ -4,10 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { mergeSuction, type SuctionHistory, type SuctionProfile } from '@/lib/equipment/suction';
 
 // Latest-value rows lack a batch ID. Use only committed samples, including for
-// the live tail. Normally read one minute (20 fields) per 15-second refresh.
+// the live tail. One minute of captures per refresh, shared by all tracks.
 export function useSuctionHistory(profile: SuctionProfile, minutes: number, end: number | null) {
-  const { siteId, channel, cadenceMs } = profile;
-  const windowId = [siteId, channel, minutes, end].join(':');
+  const { siteId, channel, cadenceMs, ke2Address } = profile;
+  const windowId = [siteId, channel, ke2Address, minutes, end].join(':');
   const [history, setHistory] = useState<SuctionHistory & { id: string }>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -25,6 +25,7 @@ export function useSuctionHistory(profile: SuctionProfile, minutes: number, end:
       const recent = end === null && last > 0 && age >= 0 && age < 14 * 60_000;
       const tail = recent && age < 45_000 && Date.now() - reconciled < 5 * 60_000;
       const query = new URLSearchParams({ channel, minutes: String(tail ? 1 : recent ? 15 : minutes) });
+      if (ke2Address) query.set('ke2', '1');
       if (end !== null) query.set('through', String(end));
       try {
         const res = await fetch('/api/sites/' + encodeURIComponent(siteId) + '/suction?' + query,
@@ -58,7 +59,7 @@ export function useSuctionHistory(profile: SuctionProfile, minutes: number, end:
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', load);
     };
-  }, [siteId, channel, minutes, end, retry, windowId, cadenceMs]);
+  }, [siteId, channel, minutes, end, retry, windowId, cadenceMs, ke2Address]);
   return useMemo(() => ({
     history: history?.id === windowId ? history : undefined,
     failed, retry: () => setRetry(i => i + 1)

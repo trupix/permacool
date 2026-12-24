@@ -4,6 +4,7 @@ import { deviceWhere, siteWhere } from '@/lib/access';
 import { db } from '@/lib/db';
 import { hasDatabaseUrl, isSiteTelemetryApiEnabled } from '@/lib/env';
 import { suctionProfiles, suctionMinutes, suctionKeys, suctionReadings } from '@/lib/equipment/suction';
+import { savedKe2Trends } from '@/server/ke2-trends';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,8 +12,8 @@ function reply(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
-// Read only the five scoped columns of the requested instrument pair. The
-// device/key/time index bounds history; the Live page does not wait for it.
+// Only commissioned site/device/channel combinations. The existing pressure
+// response remains available to clients that do not request KE2 detail.
 export async function GET(request: Request, { params }: { params: Promise<{ siteid: string }> }) {
   if (!isSiteTelemetryApiEnabled() || !hasDatabaseUrl()) return reply({ error: 'History unavailable.' }, 503);
   const user = await getCurrentUser();
@@ -22,6 +23,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ site
   const profile = suctionProfiles.find(p => p.siteId === siteid && p.channel === query.get('channel'));
   const missing = () => reply({ error: 'Not found.' }, 404);
   if (!profile) return missing();
+  const details = query.get('ke2') === '1';
+  if (details && !profile.ke2Address) return missing();
   const now = Date.now();
   const through = Number(query.get('through') ?? now);
   const minutes = Number(query.get('minutes'));
@@ -37,6 +40,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ site
       ] }, select: { id: true }
     });
     if (!device) return missing();
+    if (details) {
+      const readings = await savedKe2Trends(profile, from, through);
+      return readings ? reply({ from, through, readings }) : reply({ error: 'Choose a shorter window.' }, 422);
+    }
     const rows = await db.telemetrySample.findMany({
       where: { deviceId: device.id, key: { in: Object.values(suctionKeys(profile.channel)) },
         capturedAt: { gte: new Date(from), lte: new Date(through) } },
